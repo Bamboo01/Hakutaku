@@ -27,5 +27,14 @@ namespace server.Constants
 
         // used when Smtp:Port isn't set. 587 is the standard mail submission port
         public const int SmtpDefaultPort = 587;
+
+        // the server browser (see ServerBrowserService). VerifyQueryPort (default true) makes hakutaku ping a
+        // new listing's query port before showing it; turn it off only where the app can't send udp out.
+        // AllowPrivateAddresses (default false, true in appsettings.Development.json) lets a loopback or lan
+        // address be listed, which only makes sense on a dev machine. AllowKeyless (default true) is the kill
+        // switch for community listings: off, keyless heartbeats get a 403 and keyless rows are hidden
+        public const string BrowserVerifyQueryPort = "ServerBrowser:VerifyQueryPort";
+        public const string BrowserAllowPrivateAddresses = "ServerBrowser:AllowPrivateAddresses";
+        public const string BrowserAllowKeyless = "ServerBrowser:AllowKeyless";
     }
 }

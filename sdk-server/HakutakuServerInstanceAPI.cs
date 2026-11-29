@@ -68,6 +68,88 @@ namespace Hakutaku
                 w => new UpdateUserDataResult { Updated = w.Updated });
         }
 
+        // ---- Server browser ---------------------------------------------------------------------
+        // With a server key the listing is official. Without one, set Community to list as a community
+        // server; otherwise the call fails with MissingServerKey and sends nothing.
+
+        public async Task<HakutakuServerResult<ServerHeartbeatResult>> SendServerHeartbeatAsync(ServerHeartbeatRequest request)
+        {
+            var keyed = serverKey != null;
+            var path = keyed ? Routes.HeartbeatKeyed : Routes.HeartbeatKeyless;
+            if (!keyed && !request.Community)
+                return MissingKey<ServerHeartbeatResult>(path);
+
+            var body = new
+            {
+                gamePort = request.GamePort,
+                queryPort = request.QueryPort,
+                name = request.Name,
+                map = request.Map,
+                mode = request.Mode,
+                version = request.Version,
+                players = request.Players,
+                maxPlayers = request.MaxPlayers,
+                hasPassword = request.HasPassword,
+                tags = request.Tags,
+                listingToken = keyed ? null : request.ListingToken,
+            };
+            return Map(await HakutakuHttp.SendAsync<HeartbeatWire>(ServerUrl, "POST", path, body, null, serverKey, Timeout).ConfigureAwait(false),
+                w => new ServerHeartbeatResult
+                {
+                    ListingId = w.Id ?? "",
+                    Address = w.Address ?? "",
+                    Official = w.Official,
+                    ListingToken = w.ListingToken,
+                    HeartbeatSeconds = w.HeartbeatSeconds,
+                    QueryReachable = w.QueryReachable,
+                });
+        }
+
+        public async Task<HakutakuServerResult<RemoveServerListingResult>> RemoveServerListingAsync(RemoveServerListingRequest request)
+        {
+            var keyed = serverKey != null;
+            var path = keyed ? Routes.RemoveKeyed : Routes.RemoveKeyless;
+            if (!keyed && !request.Community)
+                return MissingKey<RemoveServerListingResult>(path);
+
+            var body = new { gamePort = request.GamePort, listingToken = keyed ? null : request.ListingToken };
+            return Map(await HakutakuHttp.SendAsync<RemovedWire>(ServerUrl, "POST", path, body, null, serverKey, Timeout).ConfigureAwait(false),
+                w => new RemoveServerListingResult { Removed = w.Removed });
+        }
+
+        // ---- Join tickets ---------------------------------------------------------------------
+        // Who the player joining with this ticket is. Decide on the error:
+        //   InvalidSessionTicket    turn the player away
+        //   IsHakutakuUnavailable   Hakutaku is down: your call, as with AuthenticateSessionTicket
+        //   TooManyRequests         a rate limit, not a bad ticket: hold the player and try a new ticket
+        //   NotListed, ListingOwned this server's own setup; don't blame the player
+        // Never retried: a ticket works once, so a retry after a lost answer would read as a bad ticket.
+
+        public async Task<HakutakuServerResult<RedeemJoinTicketResult>> RedeemJoinTicketAsync(RedeemJoinTicketRequest request)
+        {
+            var keyed = serverKey != null;
+            var path = keyed ? Routes.RedeemKeyed : Routes.RedeemKeyless;
+            if (!keyed && !request.Community)
+                return MissingKey<RedeemJoinTicketResult>(path);
+            if (!keyed && (request.GamePort <= 0 || string.IsNullOrEmpty(request.ListingToken)))
+                return Fail<RedeemJoinTicketResult>(path, HakutakuServerErrorCode.NotListed,
+                    "a community server redeems tickets for its own listing: send its GamePort and the ListingToken from its first heartbeat");
+
+            // junk is turned away here, without spending a call (or this address's rate limit) on it
+            var ticket = request.JoinTicket?.Trim();
+            if (!JoinTickets.LooksValid(ticket))
+                return Fail<RedeemJoinTicketResult>(path, HakutakuServerErrorCode.InvalidSessionTicket, "that isn't a join ticket");
+
+            var body = new
+            {
+                joinTicket = ticket,
+                gamePort = request.GamePort > 0 ? request.GamePort : (int?)null,
+                listingToken = keyed ? null : request.ListingToken,
+            };
+            return Map(await HakutakuHttp.SendAsync<ValidateSessionWire>(ServerUrl, "POST", path, body, null, serverKey, Timeout).ConfigureAwait(false),
+                w => new RedeemJoinTicketResult { PlayerId = w.PlayerId ?? "", DisplayName = w.DisplayName });
+        }
+
         // ---- Callback versions ----------------------------------------------------------------
 
         public void AuthenticateSessionTicket(AuthenticateSessionTicketRequest request, Action<AuthenticateSessionTicketResult>? resultCallback, Action<HakutakuServerError>? errorCallback) =>
@@ -78,6 +160,15 @@ namespace Hakutaku
 
         public void UpdateUserReadOnlyData(UpdateUserDataRequest request, Action<UpdateUserDataResult>? resultCallback, Action<HakutakuServerError>? errorCallback) =>
             Dispatch(UpdateUserReadOnlyDataAsync(request), resultCallback, errorCallback);
+
+        public void SendServerHeartbeat(ServerHeartbeatRequest request, Action<ServerHeartbeatResult>? resultCallback, Action<HakutakuServerError>? errorCallback) =>
+            Dispatch(SendServerHeartbeatAsync(request), resultCallback, errorCallback);
+
+        public void RemoveServerListing(RemoveServerListingRequest request, Action<RemoveServerListingResult>? resultCallback, Action<HakutakuServerError>? errorCallback) =>
+            Dispatch(RemoveServerListingAsync(request), resultCallback, errorCallback);
+
+        public void RedeemJoinTicket(RedeemJoinTicketRequest request, Action<RedeemJoinTicketResult>? resultCallback, Action<HakutakuServerError>? errorCallback) =>
+            Dispatch(RedeemJoinTicketAsync(request), resultCallback, errorCallback);
 
         // ---- Plumbing -----------------------------------------------------------------------
 
@@ -101,6 +192,23 @@ namespace Hakutaku
             return HakutakuHttp.SendAsync<TWire>(ServerUrl, method, path, body, null, serverKey, Timeout);
         }
 
+        static HakutakuServerResult<T> MissingKey<T>(string path) where T : class =>
+            new HakutakuServerResult<T>
+            {
+                Error = new HakutakuServerError
+                {
+                    ApiEndpoint = path,
+                    Error = HakutakuServerErrorCode.MissingServerKey,
+                    ErrorMessage = "no server key was given; set HAKUTAKU_SERVER_KEY, or set Community to list as a community server",
+                },
+            };
+
+        internal static HakutakuServerResult<T> Fail<T>(string path, HakutakuServerErrorCode code, string message) where T : class =>
+            new HakutakuServerResult<T>
+            {
+                Error = new HakutakuServerError { ApiEndpoint = path, Error = code, ErrorMessage = message },
+            };
+
         static HakutakuServerResult<T> Refuse<T>(string path, string message) where T : class =>
             new HakutakuServerResult<T>
             {
@@ -123,7 +231,7 @@ namespace Hakutaku
                 HttpCode = e.HttpCode,
                 HttpStatus = e.HttpStatus,
                 ErrorMessage = e.ErrorMessage,
-                Error = e.Error switch
+                Error = BrowserCode(e.ServerCode) ?? e.Error switch
                 {
                     HakutakuErrorCode.NotAuthenticated => e.ServerCode == ServerCodes.InvalidTicket
                         ? HakutakuServerErrorCode.InvalidSessionTicket
@@ -140,5 +248,16 @@ namespace Hakutaku
                     _ => HakutakuServerErrorCode.Unknown,
                 },
             };
+
+        // the server browser's refusals carry a code, which says more than the status alone
+        static HakutakuServerErrorCode? BrowserCode(string serverCode) => serverCode switch
+        {
+            ServerCodes.QueryUnreachable => HakutakuServerErrorCode.QueryPortUnreachable,
+            ServerCodes.ListingOwned => HakutakuServerErrorCode.ListingOwned,
+            ServerCodes.KeylessDisabled => HakutakuServerErrorCode.KeylessListingDisabled,
+            ServerCodes.AddressNotPublic => HakutakuServerErrorCode.AddressNotPublic,
+            ServerCodes.NotListed => HakutakuServerErrorCode.NotListed,
+            _ => null,
+        };
     }
 }

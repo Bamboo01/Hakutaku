@@ -265,7 +265,7 @@ namespace server.Tests
         // ---- the list of error codes
 
         [Fact]
-        public void The_error_codes_that_were_there_before_keep_their_numbers_and_Timeout_comes_last()
+        public void The_error_codes_that_were_there_before_keep_their_numbers_and_new_ones_go_last()
         {
             // a game may have stored or compared these, so adding one must not renumber the rest
             Assert.Equal(0, (int)HakutakuErrorCode.Unknown);
@@ -281,7 +281,8 @@ namespace server.Tests
             Assert.Equal(10, (int)HakutakuErrorCode.InternalServerError);
             Assert.Equal(11, (int)HakutakuErrorCode.ServiceUnavailable);
             Assert.Equal(12, (int)HakutakuErrorCode.Timeout);
-            Assert.Equal(13, Enum.GetValues<HakutakuErrorCode>().Length);
+            Assert.Equal(13, (int)HakutakuErrorCode.ServerNotJoinable);
+            Assert.Equal(14, Enum.GetValues<HakutakuErrorCode>().Length);
         }
 
         [Fact]

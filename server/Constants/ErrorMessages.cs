@@ -95,6 +95,30 @@ namespace server.Constants
         public static readonly string EventBatchInvalid =
             $"events must be a list of 1-{Limits.EventBatchMaxEvents} events";
 
+        // the server browser
+        public static readonly string ListingInvalid =
+            $"name must be 1-{Limits.ListingNameMaxLength} characters; map, mode and version at most {Limits.ListingMapMaxLength}, " +
+            $"{Limits.ListingModeMaxLength} and {Limits.ListingVersionMaxLength}; no control characters; ports 1-65535; " +
+            $"maxPlayers 1-{Limits.ListingMaxPlayers} and players 0 to maxPlayers; at most {Limits.ListingMaxTags} tags of " +
+            $"1-{Limits.ListingTagMaxLength} letters, digits, _ . : or -";
+
+        public static readonly string TooManyListings =
+            $"this address already has {Limits.KeylessListingsPerAddress} community listings";
+
+        public const string ListingOwned = "another server owns this listing: a different server key, or a community listing whose listingToken you don't have";
+        public const string QueryUnreachable = "hakutaku couldn't reach the query port at this address; forward it (udp) and run the query responder";
+        public const string AddressNotPublic = "this request came from a loopback, private or link-local address, which players can't reach";
+        public const string KeylessDisabled = "community (keyless) listings are switched off on this server; use a server key";
+        public const string ProbeBusy = "too many query checks are running, try again in a moment";
+        public const string NoSuchListing = "no listing at this address and game port";
+
+        // join tickets
+        public const string JoinTargetInvalid = "send exactly one of: listingId; address and gamePort; or anyOfficialServer: true";
+        public const string NotJoinable = "that server isn't in the list any more; refresh the list and try again";
+        public const string NotListed = "this server has no listing of its own at this address and game port, so it can't redeem join tickets for one";
+        public const string JoinTicketsRateLimited = "too many join tickets, try again in a minute";
+        public const string JoinTicketInvalid = "unknown, expired or already used join ticket, or one for another server";
+
         public static readonly string EventTimeInvalid =
             $"occurredAt must be within the last {Limits.EventMaxAge.TotalHours:0} hours";
     }

@@ -70,6 +70,12 @@ namespace simulator
             // Even a player's own id and token don't open their own data: that takes a server key.
             ("raw                    GET /api/server/players/{id}/data", Expect.Denied, async c => (await c.SendRawRequestAsync("GET", $"/api/server/players/{c.authenticationContext.PlayerId}/data?tier=ReadOnly")).Error),
             ("raw                    POST /api/server/players/{id}/data", Expect.Denied, async c => (await c.SendRawRequestAsync("POST", $"/api/server/players/{c.authenticationContext.PlayerId}/data?tier=ReadOnly", """{"data":{"Xp":"999999"}}""")).Error),
+            // The server list is open to players (that's what it's for); listing a server as official takes a key.
+            ("GetServerList          GET /api/browser/servers", Expect.Ok, async c => (await c.GetServerListAsync(new GetServerListRequest())).Error),
+            ("raw                    POST /api/server/browser/heartbeat", Expect.Denied, async c => (await c.SendRawRequestAsync("POST", "/api/server/browser/heartbeat", """{"gamePort":7777,"queryPort":7778,"name":"sim","players":0,"maxPlayers":1}""")).Error),
+            // a player may get a join ticket, but only a server key redeems one on this route
+            ("GetJoinTicket          POST /api/browser/join", Expect.Ok, async c => (await c.GetJoinTicketAsync(new GetJoinTicketRequest { AnyOfficialServer = true })).Error),
+            ("raw                    POST /api/server/browser/join/redeem", Expect.Denied, async c => (await c.SendRawRequestAsync("POST", "/api/server/browser/join/redeem", """{"joinTicket":"hkj_sim"}""")).Error),
         ];
 
         public static async Task<int> RunAsync(string url, int playerCount, string? adminPassword = null, GivenKeys? givenKeys = null)
@@ -108,6 +114,8 @@ namespace simulator
                 foreach (var player in players)
                     await RunAccessChecks(player, report);
             }
+
+            await BrowserChecks.RunAsync(url, players.FirstOrDefault(), report);
 
             // Needs the owner's session, which no player has, so it only runs when given the password.
             if (adminPassword is null)

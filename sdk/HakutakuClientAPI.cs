@@ -98,5 +98,26 @@ namespace Hakutaku
 
         public static Task<HakutakuResult<GrantCharacterToUserResult>> GrantCharacterToUserAsync(GrantCharacterToUserRequest request) =>
             Instance.GrantCharacterToUserAsync(request);
+
+        public static void GetServerList(GetServerListRequest request, Action<GetServerListResult>? resultCallback, Action<HakutakuError>? errorCallback) =>
+            Instance.GetServerList(request, resultCallback, errorCallback);
+
+        public static Task<HakutakuResult<GetServerListResult>> GetServerListAsync(GetServerListRequest request) =>
+            Instance.GetServerListAsync(request);
+
+        public static void PingServer(PingServerRequest request, Action<PingServerResult>? resultCallback, Action<HakutakuError>? errorCallback) =>
+            Instance.PingServer(request, resultCallback, errorCallback);
+
+        public static Task<HakutakuResult<PingServerResult>> PingServerAsync(PingServerRequest request) =>
+            Instance.PingServerAsync(request);
+
+        public static Task<HakutakuResult<PingServersResult>> PingServersAsync(PingServersRequest request) =>
+            Instance.PingServersAsync(request);
+
+        public static void GetJoinTicket(GetJoinTicketRequest request, Action<GetJoinTicketResult>? resultCallback, Action<HakutakuError>? errorCallback) =>
+            Instance.GetJoinTicket(request, resultCallback, errorCallback);
+
+        public static Task<HakutakuResult<GetJoinTicketResult>> GetJoinTicketAsync(GetJoinTicketRequest request) =>
+            Instance.GetJoinTicketAsync(request);
     }
 }

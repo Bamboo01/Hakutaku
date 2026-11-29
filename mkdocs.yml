@@ -77,6 +77,7 @@ nav:
       - Simulator: components/simulator.md
       - Tests: components/tests.md
       - Telemetry ingestion: components/ingestion.md
+      - Server browser: components/server-browser.md
   - Operations:
       - Deploy and CI/CD: operations/deploy.md
   - Reference:

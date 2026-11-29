@@ -13,7 +13,8 @@ namespace Hakutaku
     public enum HakutakuServerErrorCode
     {
         Unknown = 0,
-        // The player's session ticket is unknown, revoked or expired. The player isn't who they say.
+        // The player's session ticket or join ticket is unknown, revoked, expired, already used or for another
+        // server. The player isn't who they say.
         InvalidSessionTicket,
         // This game server's own key was refused: unknown, revoked or expired. A setup problem, not
         // the player's fault, so don't turn players away for it.
@@ -36,6 +37,24 @@ namespace Hakutaku
         TooManyRequests,
         // A success status whose body wasn't the JSON the SDK expected.
         JsonParseError,
+
+        // ---- The server browser (new members go last, so the numbers above never change)
+
+        // 422: Hakutaku pinged the query port at the address it saw and got no pong. Forward the query
+        // port (UDP) and run HakutakuServerQueryResponder on it.
+        QueryPortUnreachable,
+        // 409: another server owns this listing (address and game port): a different server key, or a
+        // community listing whose token this server doesn't have. A restarted community server gets this
+        // until its old listing expires, at most 90 seconds.
+        ListingOwned,
+        // 403: community (keyless) listings are switched off on this Hakutaku.
+        KeylessListingDisabled,
+        // 400: the call came from a loopback, private or link-local address, which players can't reach.
+        AddressNotPublic,
+        // 404 from RedeemJoinTicket: Hakutaku has no listing of this server's at its address and game port
+        // (never listed, expired, or removed), or a HakutakuServerListing hasn't had a heartbeat through yet.
+        // A setup problem on this server, not the player's fault: don't treat it as a bad ticket.
+        NotListed,
     }
 
     public class HakutakuServerError

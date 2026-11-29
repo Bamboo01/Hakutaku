@@ -30,10 +30,12 @@ namespace simulator
             };
         }
 
-        public async Task<(int Status, string Body)> SendAsync(HttpMethod method, string path, object? body = null, string? serverKey = null)
+        public async Task<(int Status, string Body)> SendAsync(HttpMethod method, string path, object? body = null, string? serverKey = null,
+            IReadOnlyDictionary<string, string>? headers = null)
         {
             using var request = new HttpRequestMessage(method, path);
             if (serverKey is not null) request.Headers.Add("X-Server-Key", serverKey);
+            foreach (var (name, value) in headers ?? new Dictionary<string, string>()) request.Headers.TryAddWithoutValidation(name, value);
             if (body is not null) request.Content = JsonContent.Create(body);
             try
             {

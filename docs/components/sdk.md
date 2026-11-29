@@ -195,23 +195,35 @@ line.** If you forget, the build warns on the file's first `?`.
 - Either copy the `.cs` files into the Unity project, or build the DLL
   (`dotnet build -c Release`) and drop it in `Assets/Plugins`.
 
+## The server browser (client side)
+
+`GetServerList` (needs a session) fetches the list, and `PingServer` / `PingServersAsync`
+ping servers over UDP for latency and a live player count. `GetJoinTicket` gets what the
+player hands a game server as they connect: **never send a game server the
+`SessionTicket`** (see [Joining a server](server-browser.md#joining-a-server)). The UDP code is
+`HakutakuQueryUdp.cs`, the only network code outside `HakutakuHttp.cs`. See
+[Server browser](server-browser.md).
+
 ## The server SDK
 
 `sdk-server/` (`Hakutaku.Sdk.Server`) is a second assembly for the **game
 server**. It authenticates with a server key (see
 [Auth and sessions](auth.md#server-keys)), never a player token. It's what a
-Mirror authenticator calls when a player joins:
+Mirror authenticator calls when a player joins, with the join ticket the player
+sent (see [Joining a server](server-browser.md#joining-a-server)):
 
 ```csharp
 var server = new HakutakuServerInstanceAPI(url, Environment.GetEnvironmentVariable("HAKUTAKU_SERVER_KEY"));
 
-var who = await server.AuthenticateSessionTicketAsync(new AuthenticateSessionTicketRequest { SessionTicket = ticket });
+// a listed server uses its HakutakuServerListing's RedeemJoinTicketAsync(ticket) instead, which
+// fills in the game port (and, for a community server, the listing token)
+var who = await server.RedeemJoinTicketAsync(new RedeemJoinTicketRequest { JoinTicket = ticket });
 if (who.Error != null)
 {
     if (who.Error.Error == HakutakuServerErrorCode.InvalidSessionTicket) { /* turn the player away */ }
     else if (who.Error.IsHakutakuUnavailable) { /* Hakutaku is down or slow: let them in offline */ }
-    else { /* a setup problem on this game server, e.g. ServerKeyRejected */ }
-    return;
+    else { /* a setup problem on this game server, e.g. ServerKeyRejected or NotListed */ }
+    return;   // and never retry: a ticket works once
 }
 
 var data = await server.GetUserReadOnlyDataAsync(new GetUserDataRequest { PlayerId = who.Result!.PlayerId, Keys = new List<string> { "Xp" } });
@@ -220,29 +232,37 @@ long xp = data.Result != null && data.Result.Data.TryGetValue("Xp", out var s) &
 
 | Call | Route |
 |---|---|
-| `AuthenticateSessionTicket` | `POST /api/server/sessions/validate`, which gives the player's id and display name |
+| `RedeemJoinTicket` | `POST /api/server/browser/join/redeem` with a key, `/api/browser/join/redeem` without one (only with `Community = true`, its `GamePort` and `ListingToken`). Gives the player's id and display name, once per ticket |
+| `AuthenticateSessionTicket` | `POST /api/server/sessions/validate`. The same answer from the player's session ticket itself; prefer join tickets |
 | `GetUserReadOnlyData` | `GET /api/server/players/{id}/data?tier=ReadOnly`. No `Keys` means every key, and a key never set is left out |
 | `UpdateUserReadOnlyData` | `POST` to the same path. Sets values and never adds to them, so a retry is harmless; at most 10 changes a call |
+| `SendServerHeartbeat` | `POST /api/server/browser/heartbeat` with a key, `/api/browser/heartbeat` without one (only with `Community = true`). See [Server browser](server-browser.md) |
+| `RemoveServerListing` | The matching `remove` route |
+
+On top of those, `HakutakuServerQueryResponder` answers the browser's UDP pings, and
+`HakutakuServerListing` runs a responder and the heartbeats for you.
 
 Each comes in `Async` and callback forms, like the client SDK, and returns a
 `HakutakuServerResult<T>` instead of throwing. The key is a constructor
 argument, which the game server reads from its own environment, never from a
 build. The constructor also takes a timeout per call (10 seconds by default,
-30 at most), since a joining player waits on the validate call.
+30 at most), since a joining player waits on the redeem call.
 
 **The error split.** `HakutakuServerErrorCode` keeps apart the cases the
 authenticator decides on:
 
 | Code | Meaning | What the game does |
 |---|---|---|
-| `InvalidSessionTicket` | A `401` carrying `invalid_ticket`: the ticket is unknown, revoked or expired | Turn the player away |
+| `InvalidSessionTicket` | A `401` carrying `invalid_ticket`: the ticket is unknown, revoked or expired (a join ticket also: already used, or for another server). Also, without a call, anything that doesn't look like a join ticket | Turn the player away |
+| `NotListed`, `ListingOwned` | A redeem for a listing this server doesn't have, or doesn't own | Fix the setup. Not the player's fault |
+| `TooManyRequests` | A `429`: a rate limit | Not a bad ticket: the player tries again with a new one |
 | `Timeout`, `ConnectionError`, `InternalServerError`, `ServiceUnavailable` | No answer in time, no answer at all, or a `5xx`. `IsHakutakuUnavailable` is true for all of them | Let the player in offline, if the game allows it |
 | `ServerKeyRejected` | A `401` without that code: this game server's own key was refused | Fix the setup. It's never the player's fault |
 | `MissingServerKey` | No key was given, so nothing was sent | Set `HAKUTAKU_SERVER_KEY` |
 
 **How it shares code with the client SDK.** The project compiles
-`HakutakuHttp.cs`, `HakutakuError.cs` and `ServerContract.cs` from `sdk/` as
-linked files, not copies, so there is one copy of the HTTP code and of the
+`HakutakuHttp.cs`, `HakutakuError.cs`, `ServerContract.cs` and
+`HakutakuQueryProtocol.cs` from `sdk/` as linked files, not copies, so there is one copy of the HTTP code and of the
 routes. It defines `HAKUTAKU_SERVER_SDK`, which makes the client's
 `HakutakuError`, `HakutakuErrorCode` and `HakutakuResult<T>` internal there. The
 server SDK's public types are all named `HakutakuServer…`. A Unity project that

@@ -59,5 +59,33 @@ namespace server.Constants
 
         // a server key is the same shape (32 random bytes as base64url, 43 characters), so it gets the same cap
         public const int ServerKeyMaxLength = 512;
+
+        // the server browser. what a game server says about itself in a heartbeat, shown to every player who
+        // opens the browser, so each field is short. players can't be more than maxPlayers
+        public const int ListingNameMaxLength = 64;
+        public const int ListingMapMaxLength = 64;
+        public const int ListingModeMaxLength = 32;
+        public const int ListingVersionMaxLength = 32;
+        public const int ListingMaxPlayers = 1024;
+        public const int ListingMaxTags = 10;
+        public const int ListingTagMaxLength = 24;
+
+        // a listing token is the same shape as a session ticket (32 random bytes as base64url)
+        public const int ListingTokenMaxLength = 512;
+
+        // live keyless listings one ip can have at once. a homelab or a lan party runs a few servers, not dozens
+        public const int KeylessListingsPerAddress = 10;
+
+        // the most rows the list route answers with. the client sorts and filters them itself
+        public const int ListingPageSize = 500;
+
+        // a join ticket: what a player hands a game server instead of their session token. it only lets that
+        // one server (or, with no listing, any official server) learn who the player is, once, for two minutes.
+        // two minutes and not less, since a client may load a level between asking for one and connecting
+        public static readonly TimeSpan JoinTicketTtl = TimeSpan.FromMinutes(2);
+        // so a server, the sdk, a log or a secret scanner can tell one from a session token at a glance
+        public const string JoinTicketPrefix = "hkj_";
+        // the prefix and 32 random bytes as base64url are 47 characters
+        public const int JoinTicketMaxLength = 128;
     }
 }
