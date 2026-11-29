@@ -78,6 +78,7 @@ See [Auth and sessions](../components/auth.md) for the mechanics.
 | POST | `/api/players/password/forgot` | Rate-limited, **public** | Mail a password-reset code |
 | POST | `/api/players/password/reset` | Rate-limited, **public** | Set a new password with the code |
 | GET | `/api/admin/stats` | Admin | The Overview page's numbers: unique users, new users and logins, by period and by day |
+| GET | `/api/admin/server-listings` | Admin | Every server browser listing, hidden ones too, with why, plus the browser's settings and the join tickets waiting |
 | GET | `/api/players` | Admin | List all players (id, display name, linked providers, created, last login) |
 | POST | `/api/players` | Admin | Create a player |
 | GET | `/api/players/{id}` | Admin | One player: a list row plus each linked account (provider, when linked, verified) |
@@ -821,6 +822,41 @@ Title Overview in miniature:
 - A **new user** is a player whose id (a UUIDv7) was made in the period; there is
   no `created_at` column.
 - Each `previous…` figure is the period just before, for the Change column.
+
+### Server listings, as an admin
+
+`GET /api/admin/server-listings` (any admin) feeds the admin UI's Game servers
+page. Unlike the players' `GET /api/browser/servers` it has every row in the
+table, the hidden ones too, and it isn't paged (a row not heard from in 10 minutes
+is deleted by the next heartbeat):
+
+```json
+{
+  "generatedAt": "2026-11-30T09:00:00Z",
+  "settings": { "verifyQueryPort": true, "allowKeyless": true, "allowPrivateAddresses": false },
+  "timings": { "heartbeatSeconds": 30, "listingTtlSeconds": 90, "reverifyAfterSeconds": 600,
+               "verifiedTtlSeconds": 1500, "deleteAfterSeconds": 600 },
+  "joinTickets": { "pending": 3, "anyOfficialServer": 1 },
+  "listings": [{
+    "id": 12, "address": "203.0.113.7", "gamePort": 7777, "queryPort": 7778,
+    "official": true, "serverKeyId": 2, "serverKeyName": "homelab",
+    "name": "EU Docks", "map": "Docks", "mode": "coop", "version": "1.0",
+    "players": 3, "maxPlayers": 16, "hasPassword": false, "tags": ["eu"],
+    "createdAt": "…", "lastHeartbeatAt": "…", "lastVerifiedAt": "…",
+    "status": "visible", "pendingJoinTickets": 2
+  }]
+}
+```
+
+- `status` is `visible` when players see it (the same query as their list), and
+  otherwise the first rule it breaks: `stale` (no heartbeat in 90 seconds),
+  `keyRevoked` (its key was revoked or expired), `communityOff`
+  (`ServerBrowser:AllowKeyless` is off) or `unverified` (its query port hasn't
+  answered in 25 minutes). Visible ones come first, then official before community,
+  then the fullest.
+- `pendingJoinTickets` and `joinTickets` count tickets that haven't expired or been
+  used. `anyOfficialServer` is the ones not tied to a listing.
+- A community listing's token is never in it; only its hash is stored.
 
 ### Player data, as an admin
 

@@ -2,11 +2,14 @@
      Owner-only: lists the keys game servers use for /api/server/*, makes a new one
      and revokes one. A new key is shown once, right after it is made, because the
      server only keeps its hash. The server enforces all three with RequireOwner,
-     so the checks here are only to keep the UI honest. -->
+     so the checks here are only to keep the UI honest. The Servers column counts
+     each key's listings in the server list, from GET /api/admin/server-listings;
+     if that fails the column just shows a dash. -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import AppAlert from '../components/AppAlert.vue'
 import { ApiError, api, currentUser } from '../api'
+import { loadBrowser } from '../serverListings'
 
 type ServerKey = {
   id: number
@@ -23,6 +26,8 @@ type NewKey = { id: number; name: string; key: string }
 const isOwner = computed(() => currentUser.value?.role === 'owner')
 
 const keys = ref<ServerKey[]>([])
+// key id -> how many of its listings players see. null: couldn't be loaded
+const listed = ref<Map<number, number> | null>(null)
 const loading = ref(true)
 const error = ref('')
 
@@ -49,6 +54,14 @@ function fail(e: unknown, fallback: string) {
 async function load() {
   error.value = ''
   loading.value = true
+  loadBrowser()
+    .then((v) => {
+      const counts = new Map<number, number>()
+      for (const l of v.listings)
+        if (l.status === 'visible' && l.serverKeyId !== null) counts.set(l.serverKeyId, (counts.get(l.serverKeyId) ?? 0) + 1)
+      listed.value = counts
+    })
+    .catch(() => (listed.value = null))
   try {
     keys.value = await api.get<ServerKey[]>('/api/admin/server-keys')
   } catch (e) {
@@ -164,6 +177,7 @@ onMounted(() => {
           <th>Created</th>
           <th>Expires</th>
           <th>Last used</th>
+          <th title="Its servers in the server list right now">Servers</th>
           <th>Status</th>
           <th></th>
         </tr>
@@ -174,6 +188,10 @@ onMounted(() => {
           <td class="dim">{{ when(k.createdAt) }}</td>
           <td class="dim">{{ k.expiresAt ? when(k.expiresAt) : 'Never' }}</td>
           <td class="dim">{{ k.lastUsedAt ? when(k.lastUsedAt) : 'Never' }}</td>
+          <td>
+            <RouterLink v-if="listed?.get(k.id)" to="/servers">{{ listed.get(k.id) }}</RouterLink>
+            <span v-else class="dim">{{ listed ? 0 : '—' }}</span>
+          </td>
           <td>{{ status(k) }}</td>
           <td class="right">
             <!-- A revoked key has nothing left to do. An expired one can still be revoked, to tidy up. -->
@@ -181,7 +199,7 @@ onMounted(() => {
           </td>
         </tr>
         <tr v-if="!keys.length">
-          <td colspan="6" class="dim">No server keys yet.</td>
+          <td colspan="7" class="dim">No server keys yet.</td>
         </tr>
       </tbody>
     </table>

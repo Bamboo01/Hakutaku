@@ -63,6 +63,7 @@ namespace simulator
             ("raw                    GET /api/admin/admins", Expect.Denied, async c => (await c.SendRawRequestAsync("GET", "/api/admin/admins")).Error),
             ("raw                    GET /api/admin/server-keys", Expect.Denied, async c => (await c.SendRawRequestAsync("GET", "/api/admin/server-keys")).Error),
             ("raw                    POST /api/admin/server-keys", Expect.Denied, async c => (await c.SendRawRequestAsync("POST", "/api/admin/server-keys", """{"name":"sim"}""")).Error),
+            ("raw                    GET /api/admin/server-listings", Expect.Denied, async c => (await c.SendRawRequestAsync("GET", "/api/admin/server-listings")).Error),
             // A player token isn't a server key, so the server routes refuse it too.
             ("raw                    GET /api/server/ping", Expect.Denied, async c => (await c.SendRawRequestAsync("GET", "/api/server/ping")).Error),
             // Nor can a player validate tickets: the ticket check is the game server's, behind its key.

@@ -4,8 +4,9 @@
 \par    choi.m@digipen.edu
 \date   25th October 2026
 \brief  This file defines MapAdminRoutes, which maps the /api/admin routes
-        (login, logout, me and the owner-only admin and server key
-        management) to their handlers. It is the only file that knows these
+        (login, logout, me, the owner-only admin and server key management,
+        and the overview's stats and the game servers page's listings) to
+        their handlers. It is the only file that knows these
         URLs and the login rate limit.
 
         Called from Program.cs. The handlers are the other files in this
@@ -39,6 +40,8 @@ namespace server.Endpoints.Admin
 
             // the overview page's numbers. any admin, not just the owner
             group.MapGet("/stats", GetStats.Handle).RequireAdmin();
+            // the game servers page: every server browser listing, hidden ones too. any admin
+            group.MapGet("/server-listings", ListServerListings.Handle).RequireAdmin();
         }
     }
 }

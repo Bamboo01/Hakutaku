@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { currentUser, refreshSession } from './api'
 import AdminsPage from './pages/AdminsPage.vue'
+import GameServersPage from './pages/GameServersPage.vue'
 import LoginPage from './pages/LoginPage.vue'
 import OverviewPage from './pages/OverviewPage.vue'
 import PlayerPage from './pages/PlayerPage.vue'
@@ -25,6 +26,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/players', name: 'players', component: PlayersPage, meta: { nav: 'Players', group: 'Identity' } },
   // no `nav`: reached from a row of the list. `props` hands the id to the page.
   { path: '/players/:id', name: 'player', component: PlayerPage, props: true },
+  { path: '/servers', name: 'servers', component: GameServersPage, meta: { nav: 'Server list', group: 'Game servers' } },
   { path: '/server-keys', name: 'server-keys', component: ServerKeysPage, meta: { nav: 'Server keys', group: 'Game servers', owner: true } },
   { path: '/admins', name: 'admins', component: AdminsPage, meta: { nav: 'Admins', group: 'Settings', owner: true } },
   { path: '/:pathMatch(.*)*', redirect: { name: 'home' } },

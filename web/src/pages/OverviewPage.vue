@@ -3,13 +3,16 @@
      and logins: an Amount / Change table for the last 24 hours and 30 days (change
      against the period before, "NA" when there was nothing to compare with), and a
      bar per day for the chosen time period. A day is a rolling 24 hours counted back
-     from when the numbers were made, the same in every timezone. Any admin. -->
+     from when the numbers were made, the same in every timezone. A Game servers card
+     reads GET /api/admin/server-listings on its own, so the server browser failing
+     to load never hides the player numbers. Any admin. -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import AppAlert from '../components/AppAlert.vue'
 import AppCard from '../components/AppCard.vue'
 import DailyBars from '../components/DailyBars.vue'
 import { ApiError, api } from '../api'
+import { type BrowserView, loadBrowser, visibleOnly } from '../serverListings'
 
 type Window = { last24h: number; previous24h: number; last30Days: number; previous30Days: number }
 type Day = { endsAt: string; uniqueUsers: number; newUsers: number; logins: number }
@@ -57,9 +60,33 @@ const stats = ref<Stats | null>(null)
 const loading = ref(true)
 const error = ref('')
 
+// The Game servers card. Its own request and its own error, so either can fail alone.
+const browser = ref<BrowserView | null>(null)
+const browserError = ref(false)
+const servers = computed(() => {
+  const listed = browser.value ? visibleOnly(browser.value) : []
+  return {
+    listed: listed.length,
+    official: listed.filter((l) => l.official).length,
+    community: listed.filter((l) => !l.official).length,
+    players: listed.reduce((n, l) => n + l.players, 0),
+    slots: listed.reduce((n, l) => n + l.maxPlayers, 0),
+  }
+})
+
+async function loadServers() {
+  browserError.value = false
+  try {
+    browser.value = await loadBrowser()
+  } catch {
+    browserError.value = true
+  }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
+  loadServers()
   try {
     stats.value = await api.get<Stats>('/api/admin/stats')
   } catch (e) {
@@ -111,6 +138,18 @@ onMounted(load)
         <p class="hero">{{ stats.totalPlayers.toLocaleString() }}</p>
         <p class="dim">players in total</p>
         <RouterLink to="/players" class="more">View players →</RouterLink>
+      </AppCard>
+
+      <AppCard title="Game servers">
+        <template v-if="browser">
+          <p class="hero">{{ servers.listed.toLocaleString() }}</p>
+          <p class="dim">in the server list · {{ servers.official }} official, {{ servers.community }} community</p>
+          <p class="dim">{{ servers.players.toLocaleString() }} of {{ servers.slots.toLocaleString() }} player slots filled</p>
+          <p v-if="browser.joinTickets.pending" class="dim">{{ browser.joinTickets.pending }} join tickets waiting</p>
+        </template>
+        <p v-else-if="browserError" class="dim">Could not load the game servers.</p>
+        <p v-else class="dim">Loading…</p>
+        <RouterLink to="/servers" class="more">View servers →</RouterLink>
       </AppCard>
 
       <AppCard v-for="c in CARDS" :key="c.metric" flush>

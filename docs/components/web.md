@@ -17,10 +17,12 @@ web/src/
 │   ├── LoginPage.vue
 │   ├── OverviewPage.vue The landing page: unique users, new users, logins
 │   ├── AdminsPage.vue   Owner-only admin management
+│   ├── GameServersPage.vue Every server browser listing, hidden ones too, and why
 │   ├── ServerKeysPage.vue Owner-only server keys: list, generate (shown once), revoke
 │   ├── PlayersPage.vue  Every player, searchable and sortable
 │   └── PlayerPage.vue   One player: Overview and Player Data tabs
 ├── playerData.ts        Player data types and the same checks the server makes
+├── serverListings.ts    The server browser's types, status names and the one fetch
 └── components/
     ├── AppAlert.vue     Shared message banner
     ├── AppCard.vue      A panel with a header bar (title, filters, buttons)
@@ -38,7 +40,7 @@ Four conventions hold this together. They are worth keeping:
    properties.
 
 !!! question "Why no Vuetify or similar?"
-    The panel is three pages. A component library would be more code to learn
+    The panel is a handful of pages. A component library would be more code to learn
     and override than the ~90 lines of CSS it replaces, and the theme is a dozen
     custom properties. If the UI grows a data grid and a date picker, revisit.
 
@@ -246,6 +248,41 @@ The landing page after sign-in, like PlayFab's Title Overview. It reads
 A day is a rolling 24 hours counted back from when the numbers were made, not a
 calendar day; see the stats route in the [API reference](../reference/api.md).
 
+A **Game servers** card sits beside the Players card: how many servers are in the
+server list (official and community), how many of their player slots are filled,
+and the join tickets waiting. It reads `GET /api/admin/server-listings` as its own
+request, so if that fails only this card says so.
+
+### `GameServersPage.vue`
+
+Any admin. Game servers → Server list in the sidebar. The server browser as
+Hakutaku holds it, from `GET /api/admin/server-listings`:
+
+- four figures: servers in the list (official and community), players on them,
+  join tickets waiting (and how many are for any official server), and listings
+  hidden from players;
+- the browser's settings as chips: community servers allowed or off, the query
+  port check on or off, private addresses refused or allowed (the last two in red
+  when set the way that is meant only for local testing);
+- every listing in a table: name, map and mode, a lock if it needs a password,
+  `address:gamePort`, Official (with its key's name) or Community, players,
+  version, a status badge, the last heartbeat and the join tickets waiting. It can
+  be searched (name, address, map, key or tag) and filtered (in the list or
+  hidden, official or community). A row opens to show its listing id, query port,
+  owner, when it was listed, its last heartbeat and last good ping, and its tags.
+
+The badge is the server's answer, not the page's: whether a listing is in the
+list comes from the same `Visible()` query as the list players get, and only the
+reason a hidden one is hidden is named here (`STATUS` in `serverListings.ts`): no
+heartbeat in 90 seconds, its key revoked or expired, community servers turned off,
+or its query port silent for 25 minutes. A listing still in the list whose regular
+recheck is failing gets a red "ping failing" with the time it will drop out.
+
+The page is **read only** and has no remove button: a removed listing would be
+back on its next heartbeat. To take an official server down, revoke its key. It is
+refreshed by hand and never on a timer, because every admin call pushes the
+session's idle expiry forward, and a timer would keep an unattended tab signed in.
+
 ### `AdminsPage.vue`
 
 Owner-only. Lists every admin including deactivated ones, creates admins, and
@@ -275,9 +312,11 @@ the server would answer `403` and there is nothing left to do, respectively.
 
 ### `ServerKeysPage.vue`
 
-Owner-only. Lists the server keys (name, created, expires, last used, and a status
+Owner-only. Lists the server keys (name, created, expires, last used, how many of
+its servers are in the server list, linking to the Server list page, and a status
 of Active, Expired or Revoked), generates one from a name and an optional expiry,
-and revokes one.
+and revokes one. The Servers column comes from `GET /api/admin/server-listings`;
+if that fails it shows a dash and the rest of the page works.
 
 A new key is shown **once**. Right after it is made, a panel shows the key in a
 read-only box with a Copy button and the note "You won't see this key again". It

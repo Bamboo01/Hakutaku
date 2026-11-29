@@ -49,6 +49,28 @@ namespace server.Services
     // Outcome is Removed when it is the caller's (the name fits Remove, where it came from)
     public sealed record OwnListing(RemoveOutcome Outcome, long Id = 0, long? ServerKeyId = null, byte[]? OwnerTokenSha256 = null);
 
+    // why the admin page says a listing is or isn't in the list players see
+    public enum ListingStatus
+    {
+        Visible,
+        // no heartbeat in the last 90 seconds
+        Stale,
+        // an official listing whose key was revoked or has expired
+        KeyRevoked,
+        // a community listing while ServerBrowser:AllowKeyless is off
+        CommunityOff,
+        // its query port hasn't answered a ping in 25 minutes
+        Unverified,
+    }
+
+    // one listing as the admin page shows it: the row, the name of its key (official only), whether players
+    // see it and if not why, and how many unexpired join tickets are waiting on it
+    public sealed record AdminListing(ServerListing Row, string? KeyName, ListingStatus Status, int PendingTickets);
+
+    // every listing in the table, visible or not, and the join tickets not yet used. tickets for any official
+    // server aren't tied to a listing, so they are counted on their own
+    public sealed record AdminBrowserView(DateTime GeneratedAt, List<AdminListing> Listings, int PendingTickets, int PendingAnyOfficialTickets);
+
     // what a heartbeat did. NewToken is only set when a community listing was just made: it is the one time
     // the token is ever shown. QueryReachable is false when the regular recheck of the query port failed;
     // the listing is kept, and hidden only if that goes on for 25 minutes
@@ -68,8 +90,8 @@ namespace server.Services
         // rows not heard from for this long are deleted, by the next heartbeat from anyone
         public static readonly TimeSpan DeleteAfter = TimeSpan.FromMinutes(10);
 
-        bool VerifyQueryPort => config.GetValue(ConfigKeys.BrowserVerifyQueryPort, true);
-        bool AllowPrivateAddresses => config.GetValue(ConfigKeys.BrowserAllowPrivateAddresses, false);
+        public bool VerifyQueryPort => config.GetValue(ConfigKeys.BrowserVerifyQueryPort, true);
+        public bool AllowPrivateAddresses => config.GetValue(ConfigKeys.BrowserAllowPrivateAddresses, false);
         public bool AllowKeyless => config.GetValue(ConfigKeys.BrowserAllowKeyless, true);
 
         // keyId is the server key that sent it (an official listing) or null (a community one). token is the
@@ -267,6 +289,56 @@ namespace server.Services
                 .Where(l => l.ServerKeyId == null
                     ? keyless
                     : db.ServerKeys.Any(k => k.Id == l.ServerKeyId && k.RevokedAt == null && (k.ExpiresAt == null || k.ExpiresAt > now)));
+        }
+
+        // for the admin page: every row, hidden ones too. whether players see it comes from Visible itself, so
+        // the page can't disagree with the list; only the reason a hidden one is hidden is worked out here.
+        // rows aren't paged: one not heard from in 10 minutes is deleted by the next heartbeat
+        public async Task<AdminBrowserView> AdminView()
+        {
+            var now = time.UtcNow();
+            var visible = (await Visible(now).Select(l => l.Id).ToListAsync()).ToHashSet();
+
+            var rows = await db.ServerListings.AsNoTracking()
+                .Select(l => new
+                {
+                    Row = l,
+                    Key = db.ServerKeys.Where(k => k.Id == l.ServerKeyId)
+                        .Select(k => new { k.Name, Active = k.RevokedAt == null && (k.ExpiresAt == null || k.ExpiresAt > now) })
+                        .FirstOrDefault(),
+                })
+                .ToListAsync();
+
+            var tickets = await db.JoinTickets.AsNoTracking()
+                .Where(t => t.ExpiresAt > now)
+                .GroupBy(t => t.ListingId)
+                .Select(g => new { ListingId = g.Key, Count = g.Count() })
+                .ToListAsync();
+            var perListing = tickets.Where(t => t.ListingId is not null).ToDictionary(t => t.ListingId!.Value, t => t.Count);
+
+            var listings = rows
+                .Select(r => new AdminListing(
+                    r.Row,
+                    r.Key?.Name,
+                    visible.Contains(r.Row.Id) ? ListingStatus.Visible : HiddenBecause(r.Row, r.Key?.Active == true, now),
+                    perListing.GetValueOrDefault(r.Row.Id)))
+                .OrderBy(l => l.Status != ListingStatus.Visible)
+                .ThenBy(l => l.Row.ServerKeyId == null)
+                .ThenByDescending(l => l.Row.Players)
+                .ThenBy(l => l.Row.Name)
+                .ThenBy(l => l.Row.Id)
+                .ToList();
+
+            return new AdminBrowserView(now, listings, tickets.Sum(t => t.Count), tickets.FirstOrDefault(t => t.ListingId is null)?.Count ?? 0);
+        }
+
+        // the first rule in Visible that the row breaks
+        ListingStatus HiddenBecause(ServerListing row, bool keyActive, DateTime now)
+        {
+            if (row.LastHeartbeatAt <= now - ListingTtl) return ListingStatus.Stale;
+            if (row.ServerKeyId is not null && !keyActive) return ListingStatus.KeyRevoked;
+            if (row.ServerKeyId is null && !AllowKeyless) return ListingStatus.CommunityOff;
+            return ListingStatus.Unverified;
         }
 
         // everything that changes who owns the listings at an address, or hands out tickets for one, takes this

@@ -363,8 +363,12 @@ service that `simulator/` was once meant for is item 7.
       `422`; set `ServerBrowser__VerifyQueryPort=false` on the app until it can.
 - [ ] Open the Unity demo and press Play with the server-browser section: it was only
       built as DLLs, not compiled against Unity's own assemblies.
-- [ ] Server browser follow-ups: an admin page for listings, letting a keyed server name
-      its own address (for a VPN or split NAT), and moderation for community names.
+- [x] An admin page for listings: Game servers → Server list (`GameServersPage.vue`, from
+      `GET /api/admin/server-listings`), every listing with why a hidden one is hidden, the
+      join tickets waiting, a card on the Overview and a Servers column on the keys page.
+- [ ] Server browser follow-ups: letting a keyed server name its own address (for a VPN or
+      split NAT), and moderation for community servers (a ban by address, since removing a
+      listing only lasts until its next heartbeat).
 
 - [ ] `server/appsettings.Development.json` has the dev password in source
       control. Fine for local-only credentials; move to user-secrets if it ever

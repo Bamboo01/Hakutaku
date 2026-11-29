@@ -285,7 +285,9 @@ can't reach, so the local round trip is a `dotnet watch` thing.
   directly: the SSH tunnel, or another container on the compose network. Through
   those, an address can be forged. They are internal only, but it's the reason the
   public route's safety rests on Caddy.
-- There is no admin page for listings yet.
+- The admin UI's Server list page shows every listing and why a hidden one is hidden,
+  but can't remove or ban one: a removed listing would be back on its next heartbeat.
+  An official server is taken down by revoking its key; a community one can't be yet.
 - A join ticket crosses the game's own network traffic. If that isn't encrypted, someone on the
   path can read it and use it first, but only to join that one server as that player, once,
   within two minutes. That's the whole of what a stolen ticket is worth.
