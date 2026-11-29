@@ -6,7 +6,9 @@ will. It does two jobs:
 
 - **`probe`**, a scripted run that checks the server still behaves as
   documented. It registers players, takes one through the account flows, and
-  has every player try each route beyond player auth. It exits `1` if anything
+  has every player try each route beyond player auth. Its server-browser step
+  lists a mock server, pings it and joins it with a join ticket (locally), or checks that a forged
+  `X-Forwarded-For` can't choose a listing's address (through Caddy). It exits `1` if anything
   answered differently from what it should.
 - **`shell`**, an interactive prompt for poking at the API by hand as one or
   more mock players. This is the only way to finish the email-verification and

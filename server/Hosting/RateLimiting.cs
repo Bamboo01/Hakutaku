@@ -38,6 +38,10 @@ namespace server.Hosting
                 AddPerIpPolicy(RateLimits.PlayerDeviceLogin, RateLimits.DeviceLoginPermitLimit);
                 AddPerIpPolicy(RateLimits.PlayerMail);
                 AddPerIpPolicy(RateLimits.PlayerLink);
+                AddPerIpPolicy(RateLimits.ServerBrowser, RateLimits.ServerBrowserPermitLimit);
+                AddPerIpPolicy(RateLimits.ServerList, RateLimits.ServerListPermitLimit);
+                AddPerIpPolicy(RateLimits.JoinTicketIssue, RateLimits.JoinTicketIssuePermitLimit);
+                AddPerIpPolicy(RateLimits.JoinTicketRedeem, RateLimits.JoinTicketRedeemPermitLimit);
             });
         }
     }

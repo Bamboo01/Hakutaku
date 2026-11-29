@@ -53,7 +53,12 @@ namespace server.Services
 
         // reads "Authorization: Bearer <token>" and returns the player it belongs to, or null if
         // there's no token or it's unknown, revoked or expired
-        public async Task<Player?> FindBySession(HttpContext http)
+        public async Task<Player?> FindBySession(HttpContext http) =>
+            (await FindSessionBySession(http))?.Player;
+
+        // the same, with the session's id too, for a row that has to belong to this one session (a join
+        // ticket, which a revoked session takes with it)
+        public async Task<(Player Player, long SessionId)?> FindSessionBySession(HttpContext http)
         {
             var header = http.Request.Headers.Authorization.ToString();
             const string prefix = "Bearer ";
@@ -62,19 +67,23 @@ namespace server.Services
             var token = header[prefix.Length..].Trim();
             if (token.Length == 0) return null;
 
-            return await FindByToken(token);
+            return await FindSession(token);
         }
 
         // the player a token belongs to, or null if it's unknown, revoked or expired. a game server's
         // session ticket is the same token, so it goes through here too and gets exactly the same rules
-        public async Task<Player?> FindByToken(string token)
+        public async Task<Player?> FindByToken(string token) =>
+            (await FindSession(token))?.Player;
+
+        async Task<(Player Player, long SessionId)?> FindSession(string token)
         {
             var hash = TokenHasher.Hash(token);
             var now = time.UtcNow();
-            return await db.PlayerSessions
+            var found = await db.PlayerSessions
                 .Where(s => s.TokenHash == hash && s.RevokedAt == null && s.ExpiresAt > now)
-                .Join(db.Players, s => s.PlayerId, p => p.Id, (s, p) => p)
+                .Join(db.Players, s => s.PlayerId, p => p.Id, (s, p) => new { Player = p, SessionId = s.Id })
                 .FirstOrDefaultAsync();
+            return found is null ? null : (found.Player, found.SessionId);
         }
     }
 }

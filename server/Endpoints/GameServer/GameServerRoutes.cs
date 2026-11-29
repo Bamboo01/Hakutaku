@@ -9,9 +9,11 @@
         anyone having to remember it.
 
         Called from Program.cs. Uses RequireServerKey from
-        ServerKeyGuards.cs. The routes are not public through Caddy yet.
+        ServerKeyGuards.cs. Caddy makes /api/server/* public.
 **************************************************************************/
 using server.Auth;
+using server.Constants;
+using server.Endpoints.Browser;
 
 namespace server.Endpoints.GameServer
 {
@@ -34,6 +36,14 @@ namespace server.Endpoints.GameServer
 
             // telemetry in bulk, from the c++ ingestion service (ingest/)
             group.MapPost("/events/batch", CreateEventBatch.Handle);
+
+            // the server browser, for a server with a key: its listing is "official". the same handlers as the
+            // public keyless routes in Endpoints/Browser, which see the key id the filter leaves on the request
+            group.MapPost("/browser/heartbeat", Heartbeat.Handle).RequireRateLimiting(RateLimits.ServerBrowser);
+            group.MapPost("/browser/remove", RemoveListing.Handle).RequireRateLimiting(RateLimits.ServerBrowser);
+            // a join ticket, for an official server. no per-ip limit, like sessions/validate: the key is the gate,
+            // and sharing a bucket with the public community redeem would let junk sent there starve this
+            group.MapPost("/browser/join/redeem", RedeemJoinTicket.Handle);
         }
     }
 }

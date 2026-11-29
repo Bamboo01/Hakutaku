@@ -10,7 +10,12 @@ using Hakutaku.Unity;
 
 // The Hakutaku showcase. There's no real game server yet, so this one screen plays both sides:
 //   the player, through the client SDK: register a guest, or log back in with the saved device token
-//   the game server, through the server SDK: validate the player's ticket, read their XP, add 100
+//   the game server, through the server SDK: let the player join with a join ticket, read their XP, add 100
+//   the server browser: list this editor as a server (official with a key, community without), then
+//   fetch the list as the player, ping every server on it over UDP, and join one with a join ticket
+//
+// The player never gives a game server their session ticket: they get a join ticket from Hakutaku for
+// the one server they're joining, and that server trades it for who they are.
 //
 // Press Play in any scene and it builds itself (see Spawn). Pick the server, and save a server key for
 // the game-server half, in Window > Hakutaku > Settings.
@@ -19,7 +24,12 @@ public class HakutakuDemo : MonoBehaviour
     // the guest's device token is its only credential, so it's kept between runs like a game would
     const string DeviceTokenKey = "hakutaku_demo_device_token";
     const int XpPerClick = 100;
-    const int MaxLogLines = 12;
+    const int MaxLogLines = 8;
+    const int MaxServersShown = 4;
+    // the ports the demo lists itself on. the game port is only a number here (nothing listens on it);
+    // the query port is really opened, and answers pings
+    const int DemoGamePort = 7777;
+    const int DemoQueryPort = 7778;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Spawn()
@@ -33,6 +43,8 @@ public class HakutakuDemo : MonoBehaviour
     string sessionTicket;
 
     bool busy;
+    List<ServerListing> servers = new List<ServerListing>();
+    Dictionary<string, PingServerResult> pings = new Dictionary<string, PingServerResult>();
     readonly List<string> log = new List<string>();
     GUIStyle titleStyle, sectionStyle, textStyle, bigStyle, buttonStyle, logStyle;
 
@@ -44,6 +56,8 @@ public class HakutakuDemo : MonoBehaviour
     bool xpKnown;
     long xp;
     float xpChangedAt = -10f;
+
+    HakutakuServerListing listing;
 #endif
 
     void Awake()
@@ -105,27 +119,80 @@ public class HakutakuDemo : MonoBehaviour
         Log(what + ": player " + playerId);
     }
 
+    // the list comes from Hakutaku, the pings go straight to each server
+    void RefreshServers()
+    {
+        busy = true;
+        HakutakuClientAPI.GetServerList(new GetServerListRequest(),
+            async result =>
+            {
+                servers = result.Servers;
+                var pinged = await HakutakuClientAPI.PingServersAsync(new PingServersRequest { Servers = servers });
+                pings = pinged.Result.Pings;
+                busy = false;
+                Log("Server list: " + servers.Count + " server(s), " + pings.Count + " answered a ping");
+            },
+            error => ClientFailed("GetServerList", error));
+    }
+
+    // what a client does as it connects to a server from the list: get a join ticket for that listing and send
+    // it to the server. this editor can only play the server too when the row is its own listing
+    void JoinListed(ServerListing s)
+    {
+        busy = true;
+        HakutakuClientAPI.GetJoinTicket(new GetJoinTicketRequest { ListingId = s.ListingId },
+            ticket =>
+            {
+#if UNITY_EDITOR || UNITY_SERVER || HAKUTAKU_SERVER
+                if (listing != null && listing.ListingId == s.ListingId)
+                {
+                    // the server redeems it, then the same ticket is tried again, as a replayed join would be
+                    RedeemTicket(ticket.JoinTicket, "Join this server", listing,
+                        () => RedeemTicket(ticket.JoinTicket, "Same ticket again", listing, null));
+                    return;
+                }
+#endif
+                busy = false;
+                Log("Got a join ticket for " + s.Name + ": a real client sends it to " + s.Address + ":" + s.GamePort + " as it connects");
+            },
+            error => ClientFailed("GetJoinTicket", error));
+    }
+
     void ClientFailed(string call, HakutakuError error)
     {
         busy = false;
-        Log("FAILED " + call + ": " + error.Error + ", " + error.ErrorMessage);
+        var meaning = error.Error == HakutakuErrorCode.ServerNotJoinable ? " (it left the list: refresh it)" : "";
+        Log("FAILED " + call + ": " + error.Error + meaning + ", " + error.ErrorMessage);
     }
 
     // ---- The game server, through the server SDK ---------------------------------------------
     // not in client builds: the server SDK and its key only exist in the editor and server builds
 
 #if UNITY_EDITOR || UNITY_SERVER || HAKUTAKU_SERVER
-    // what a Mirror authenticator does when a player joins
-    void ValidateTicket(string ticket, string what)
+    // a player joining an official server that isn't in the list (direct connect, matchmaking): the client asks
+    // for a ticket any official server may redeem, and the server redeems it as a Mirror authenticator would
+    void JoinOfficial()
     {
         busy = true;
-        server.AuthenticateSessionTicket(new AuthenticateSessionTicketRequest { SessionTicket = ticket },
-            result =>
-            {
-                busy = false;
-                Log(what + ": valid, player " + result.PlayerId);
-            },
-            error => ServerFailed(what, error));
+        HakutakuClientAPI.GetJoinTicket(new GetJoinTicketRequest { AnyOfficialServer = true },
+            ticket => RedeemTicket(ticket.JoinTicket, "Join", null, null),
+            error => ClientFailed("GetJoinTicket", error));
+    }
+
+    // through the listing for its own tickets, otherwise straight through the server API. then runs only if
+    // the player got in
+    void RedeemTicket(string ticket, string what, HakutakuServerListing via, Action then)
+    {
+        busy = true;
+        Action<RedeemJoinTicketResult> joined = result =>
+        {
+            busy = false;
+            Log(what + ": the server sees player " + result.PlayerId);
+            then?.Invoke();
+        };
+        Action<HakutakuServerError> failed = error => ServerFailed(what, error);
+        if (via != null) via.RedeemJoinTicket(ticket, joined, failed);
+        else server.RedeemJoinTicket(new RedeemJoinTicketRequest { JoinTicket = ticket }, joined, failed);
     }
 
     // then runs only after a successful read, never after a failed one
@@ -170,6 +237,48 @@ public class HakutakuDemo : MonoBehaviour
             error => ServerFailed("Write XP", error));
     }
 
+    // what a game server does on start: a server with a key lists as official, one without as community
+    void ToggleListing()
+    {
+        if (listing != null)
+        {
+            listing.Dispose();
+            listing = null;
+            Log("Took this server off the list");
+            return;
+        }
+
+        var community = HakutakuServerSettings.ResolveKey() == null;
+        listing = new HakutakuServerListing(server, new ServerHeartbeatRequest
+        {
+            GamePort = DemoGamePort,
+            QueryPort = DemoQueryPort,
+            Name = "Hakutaku demo server",
+            Map = "Demo",
+            Version = Application.version,
+            MaxPlayers = 8,
+            Community = community,
+        });
+        listing.Heartbeat += r => Log("Listed as " + r.Address + ":" + DemoGamePort + (r.Official ? " (official)" : " (community)"));
+        listing.Error += e => Log("Listing: " + e.Error + ", " + e.ErrorMessage);
+        try
+        {
+            listing.Start();
+            Log("Listing this server" + (community ? " without a key, as a community server" : " with its key") + ", query port " + DemoQueryPort);
+        }
+        catch (System.Net.Sockets.SocketException e)
+        {
+            listing = null;
+            Log("Couldn't open query port " + DemoQueryPort + ": " + e.Message);
+        }
+    }
+
+    void OnDestroy()
+    {
+        listing?.Dispose();
+        listing = null;
+    }
+
     void ServerFailed(string call, HakutakuServerError error)
     {
         busy = false;
@@ -178,7 +287,10 @@ public class HakutakuDemo : MonoBehaviour
             error.Error == HakutakuServerErrorCode.InvalidSessionTicket ? " (the game turns this player away)" :
             error.IsHakutakuUnavailable ? " (Hakutaku is down: the game can let them play offline, without saving XP)" :
             error.Error == HakutakuServerErrorCode.MissingServerKey ? " (save a key in Window > Hakutaku > Settings)" :
-            error.Error == HakutakuServerErrorCode.ServerKeyRejected ? " (this game server's key was refused)" : "";
+            error.Error == HakutakuServerErrorCode.ServerKeyRejected ? " (this game server's key was refused)" :
+            error.Error == HakutakuServerErrorCode.NotListed || error.Error == HakutakuServerErrorCode.ListingOwned
+                ? " (this server's own listing, not the player's fault)" :
+            error.Error == HakutakuServerErrorCode.TooManyRequests ? " (a rate limit: hold the player and try a new ticket)" : "";
         Log(call + ": " + error.Error + meaning);
     }
 #endif
@@ -224,17 +336,42 @@ public class HakutakuDemo : MonoBehaviour
 
         GUILayout.BeginHorizontal();
         GUI.enabled = !busy && sessionTicket != null;
-        if (GUILayout.Button("Validate ticket", buttonStyle)) ValidateTicket(sessionTicket, "Validate ticket");
+        if (GUILayout.Button("Join", buttonStyle)) JoinOfficial();
         if (GUILayout.Button("Read XP", buttonStyle)) ReadXp();
         if (GUILayout.Button("+" + XpPerClick + " XP", buttonStyle)) AddXp();
         GUI.enabled = true;
         GUILayout.EndHorizontal();
         GUI.enabled = !busy;
-        if (GUILayout.Button("Try a fake ticket", buttonStyle)) ValidateTicket("not-a-real-ticket", "Fake ticket");
+        if (GUILayout.Button("Try a fake ticket", buttonStyle)) RedeemTicket("hkj_not-a-real-ticket", "Fake ticket", null, null);
         GUI.enabled = true;
 #else
         GUILayout.Label("Not in this build: the server SDK is only in the editor and in game server builds.", textStyle);
 #endif
+        GUILayout.Space(18f);
+
+        GUILayout.Label("Server browser", sectionStyle);
+        GUILayout.BeginHorizontal();
+        GUI.enabled = !busy && sessionTicket != null;
+        if (GUILayout.Button("Refresh list", buttonStyle)) RefreshServers();
+        GUI.enabled = true;
+#if UNITY_EDITOR || UNITY_SERVER || HAKUTAKU_SERVER
+        if (GUILayout.Button(listing == null ? "List this server" : "Unlist this server", buttonStyle)) ToggleListing();
+#endif
+        GUILayout.EndHorizontal();
+        for (var i = 0; i < servers.Count && i < MaxServersShown; i++)
+        {
+            var s = servers[i];
+            var ping = pings.TryGetValue(s.ListingId, out var p) ? Mathf.RoundToInt((float)p.RoundTripMs) + " ms" : "no ping";
+            var count = p != null ? p.Players : s.Players;
+            GUILayout.BeginHorizontal();
+            GUILayout.Label((s.Official ? "[official] " : "[community] ") + s.Name + "   " + count + "/" + s.MaxPlayers + "   " + ping
+                + "   " + s.Address + ":" + s.GamePort, logStyle);
+            GUI.enabled = !busy && sessionTicket != null;
+            if (GUILayout.Button("Join", GUILayout.Width(60f))) JoinListed(s);
+            GUI.enabled = true;
+            GUILayout.EndHorizontal();
+        }
+        if (servers.Count > MaxServersShown) GUILayout.Label("... and " + (servers.Count - MaxServersShown) + " more", logStyle);
         GUILayout.Space(18f);
 
         GUILayout.Label("Log", sectionStyle);

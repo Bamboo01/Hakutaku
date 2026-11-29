@@ -14,6 +14,7 @@
 **************************************************************************/
 using Microsoft.EntityFrameworkCore;
 using server.Endpoints.Admin;
+using server.Endpoints.Browser;
 using server.Endpoints.Characters;
 using server.Endpoints.GameServer;
 using server.Endpoints.Health;
@@ -51,6 +52,9 @@ app.MapHealthRoutes();
 // public player routes (register, logins, link email, verify, password reset) live in
 // endpoints/playerauth and each one has a handle block in the caddyfile. nothing else is public
 app.MapPlayerAuthRoutes();
+
+// the server browser's public routes: keyless heartbeats and the list players read (needs a player token)
+app.MapBrowserRoutes();
 
 app.MapPlayerRoutes();
 app.MapCharacterRoutes();

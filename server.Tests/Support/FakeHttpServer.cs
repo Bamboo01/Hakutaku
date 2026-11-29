@@ -95,12 +95,16 @@ namespace server.Tests.Support
                 return Results.Json(new { value = "late" });
             });
 
-            app.Map("/api/server/{**rest}", async (HttpContext c) =>
+            async Task<IResult> GameServer(HttpContext c)
             {
                 var body = await new StreamReader(c.Request.Body).ReadToEndAsync();
                 self!.LastGameServerRequest = (c.Request.Method, c.Request.Path + c.Request.QueryString, c.Request.Headers["X-Server-Key"].ToString(), body);
                 return await self.GameServerRoutes(c);
-            });
+            }
+            // cast to Delegate: as a method group it would bind to RequestDelegate, which throws the result away
+            app.Map("/api/server/{**rest}", (Delegate)GameServer);
+            // the server browser's keyless routes, which the server sdk calls when it has no key
+            app.Map("/api/browser/{**rest}", (Delegate)GameServer);
 
             await app.StartAsync();
             self = new FakeHttpServer(app, app.Urls.First().TrimEnd('/'));

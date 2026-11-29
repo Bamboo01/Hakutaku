@@ -22,6 +22,8 @@
     <Compile Include="../sdk/HakutakuHttp.cs" Link="Shared/HakutakuHttp.cs" />
     <Compile Include="../sdk/HakutakuError.cs" Link="Shared/HakutakuError.cs" />
     <Compile Include="../sdk/ServerContract.cs" Link="Shared/ServerContract.cs" />
+    <!-- the server browser's HKQ packets, so the responder here and the client's ping can't disagree -->
+    <Compile Include="../sdk/HakutakuQueryProtocol.cs" Link="Shared/HakutakuQueryProtocol.cs" />
   </ItemGroup>
 
 </Project>

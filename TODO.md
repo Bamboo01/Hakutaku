@@ -349,6 +349,23 @@ service that `simulator/` was once meant for is item 7.
 
 ## 9. Smaller items
 
+- [x] Server browser (`docs/components/server-browser.md`): official (server key) and
+      community (keyless) listings over an HTTPS heartbeat, rate-limited per IP, a UDP
+      ping (HKQ) checked by Hakutaku before listing and used by clients for latency, both
+      SDKs, a Unity component and a demo section.
+- [x] Join tickets (`docs/components/server-browser.md#joining-a-server`): a player hands a game
+      server a single-use, two-minute ticket for that one server instead of their session token,
+      so community servers can check logins and no server can act as the player.
+- [ ] The game's authenticator: switch it from `AuthenticateSessionTicket` to join tickets for
+      every server, then consider retiring `sessions/validate`.
+- [ ] **Before relying on the server browser in production:** check the VM can send UDP
+      out (Hakutaku pings each new listing's query port). If it can't, every heartbeat is a
+      `422`; set `ServerBrowser__VerifyQueryPort=false` on the app until it can.
+- [ ] Open the Unity demo and press Play with the server-browser section: it was only
+      built as DLLs, not compiled against Unity's own assemblies.
+- [ ] Server browser follow-ups: an admin page for listings, letting a keyed server name
+      its own address (for a VPN or split NAT), and moderation for community names.
+
 - [ ] `server/appsettings.Development.json` has the dev password in source
       control. Fine for local-only credentials; move to user-secrets if it ever
       becomes a real one.

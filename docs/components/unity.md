@@ -28,10 +28,11 @@
 |---|---|---|
 | Register a new guest | Player (client SDK) | A new player and its device token, saved for next time |
 | Log back in | Player (client SDK) | The saved device token signs the same player in again |
-| Validate ticket | Game server (server SDK) | What a Mirror authenticator does when a player joins |
+| Join | Player, then game server | The player gets a join ticket for any official server and the game server redeems it, as a Mirror authenticator does when a player joins. Needs a server key |
 | Read XP | Game server | The player's XP; a key never set counts as 0 |
 | +100 XP | Game server | Writes the new total, then reads it back. The number flashes green |
 | Try a fake ticket | Game server | `InvalidSessionTicket`: the game would turn this player away |
+| Join (on a server-list row) | Player | Gets a join ticket for that listing. On the demo's own listing the demo redeems it too, then tries the same ticket again, which is refused |
 
 Stop and press Play again, then **Log back in**: the XP is still there, because it's
 stored in Hakutaku, not the game.
@@ -77,6 +78,10 @@ It pulls in Unity's Newtonsoft package by itself. Then:
 - Copy `unity/HakutakuDemo/Assets/link.xml` into the game's `Assets`. Without it, IL2CPP
   builds strip the classes the SDKs read JSON into.
 - On the game server: `var server = HakutakuServerSettings.CreateApi();`
+- To list the game server in the [server browser](server-browser.md), add
+  **Hakutaku → Server Listing** (`HakutakuServerListingBehaviour`), call `SetPlayers`
+  as players join and leave, and `RedeemJoinTicket` with each joining player's join ticket. A player-hosted game needs `HAKUTAKU_SERVER` in its client
+  build for this, and `Community` ticked.
 
 ## Changing the SDKs
 
@@ -105,7 +110,11 @@ the project in Unity and pressing Play is still the real test.
 ## Not done yet
 
 - **WebGL**: the SDKs use `HttpClient`, which WebGL doesn't support. It needs a
-  `UnityWebRequest` version of `HakutakuHttp.cs`.
+  `UnityWebRequest` version of `HakutakuHttp.cs`. WebGL has no UDP either, so the
+  server browser's pings fail there (the list itself would work).
+- **The server browser parts weren't compiled against Unity's assemblies yet.**
+  `HakutakuServerListingBehaviour` and the demo's server-browser section were only
+  checked by building the SDK DLLs, not with the Unity build described above.
 - **A published package** (a registry or git URL). For now it's a local path.
 - **A Unity version of the simulator**, if one is wanted. The .NET simulator in
   `simulator/` still covers every route.

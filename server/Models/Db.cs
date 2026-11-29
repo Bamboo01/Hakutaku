@@ -29,6 +29,8 @@ namespace server.Models
         public DbSet<PlayerIdentity> PlayerIdentities => Set<PlayerIdentity>();
         public DbSet<PlayerSession> PlayerSessions => Set<PlayerSession>();
         public DbSet<PlayerEmailCode> PlayerEmailCodes => Set<PlayerEmailCode>();
+        public DbSet<ServerListing> ServerListings => Set<ServerListing>();
+        public DbSet<JoinTicket> JoinTickets => Set<JoinTicket>();
 
         // admin and player-auth tables follow the tdd conventions: snake_case names, and bigint
         // identity keys where a row has its own key
@@ -137,6 +139,58 @@ namespace server.Models
                 e.Property(x => x.LastUsedAt).HasColumnName("last_used_at");
                 // looked up by hash on every server call, and no two keys can share one
                 e.HasIndex(x => x.KeySha256).IsUnique();
+            });
+
+            modelBuilder.Entity<ServerListing>(e =>
+            {
+                e.ToTable("server_listings", t =>
+                {
+                    t.HasCheckConstraint("ck_server_listings_ports", "game_port BETWEEN 1 AND 65535 AND query_port BETWEEN 1 AND 65535");
+                    t.HasCheckConstraint("ck_server_listings_players", "max_players >= 1 AND players BETWEEN 0 AND max_players");
+                    // exactly one owner: a server key (official) or a listing token (community)
+                    t.HasCheckConstraint("ck_server_listings_owner", "(server_key_id IS NULL) <> (owner_token_sha256 IS NULL)");
+                });
+                e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+                e.Property(x => x.Address).HasColumnName("address");
+                e.Property(x => x.GamePort).HasColumnName("game_port");
+                e.Property(x => x.QueryPort).HasColumnName("query_port");
+                e.Property(x => x.ServerKeyId).HasColumnName("server_key_id");
+                e.Property(x => x.OwnerTokenSha256).HasColumnName("owner_token_sha256");
+                e.Property(x => x.Name).HasColumnName("name");
+                e.Property(x => x.Map).HasColumnName("map");
+                e.Property(x => x.Mode).HasColumnName("mode");
+                e.Property(x => x.Version).HasColumnName("version");
+                e.Property(x => x.Players).HasColumnName("players");
+                e.Property(x => x.MaxPlayers).HasColumnName("max_players");
+                e.Property(x => x.HasPassword).HasColumnName("has_password");
+                e.Property(x => x.Tags).HasColumnName("tags");
+                e.Property(x => x.CreatedAt).HasColumnName("created_at");
+                e.Property(x => x.LastHeartbeatAt).HasColumnName("last_heartbeat_at");
+                e.Property(x => x.LastVerifiedAt).HasColumnName("last_verified_at");
+                // a listing is its address and game port: two servers can't both be at one
+                e.HasIndex(x => new { x.Address, x.GamePort }).IsUnique();
+                // the list and the stale-row cleanup both go by the last heartbeat
+                e.HasIndex(x => x.LastHeartbeatAt);
+                e.HasOne<ServerKey>().WithMany().HasForeignKey(x => x.ServerKeyId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<JoinTicket>(e =>
+            {
+                e.ToTable("join_tickets");
+                e.HasKey(x => x.TicketSha256);
+                e.Property(x => x.TicketSha256).HasColumnName("ticket_sha256");
+                e.Property(x => x.SessionId).HasColumnName("session_id");
+                e.Property(x => x.ListingId).HasColumnName("listing_id");
+                e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
+                // a player's earlier ticket for the same server is replaced, found by these two. it also serves
+                // the session's foreign key, so signing out (or deleting the player) takes their tickets with it
+                e.HasIndex(x => new { x.SessionId, x.ListingId });
+                // the cleanup of expired tickets
+                e.HasIndex(x => x.ExpiresAt);
+                e.HasOne<PlayerSession>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Cascade);
+                // removing a listing kills its tickets. a listing that changes owner keeps its id, so that case is
+                // handled in ServerBrowserService.Heartbeat instead
+                e.HasOne<ServerListing>().WithMany().HasForeignKey(x => x.ListingId).OnDelete(DeleteBehavior.Cascade);
             });
         }
     }

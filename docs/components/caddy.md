@@ -82,6 +82,17 @@ Two things are bought with that hop:
 		reverse_proxy app:8080
 	}
 
+	# The server browser (server/Endpoints/Browser/): the keyless (community)
+	# heartbeat and remove, rate-limited per IP in the app; the server list and
+	# getting a join ticket, which need a player session token; and a community
+	# server redeeming a join ticket, which needs its listing token and is
+	# rate-limited per IP. The keyed heartbeat and redeem are under /api/server/*.
+	# The listing's address is the client IP Caddy puts in X-Forwarded-For, which
+	# Caddy sets itself and never takes from the client, so it can't be forged here.
+	handle /api/browser/* {
+		reverse_proxy app:8080
+	}
+
 	# The C++ telemetry ingestion service (ingest/). Game servers post events here with
 	# their server key in X-Server-Key, which the service checks with the app. Only this
 	# one route: /ingest/health shows internal counters and stays private.

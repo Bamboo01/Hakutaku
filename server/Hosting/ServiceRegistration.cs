@@ -30,12 +30,17 @@ namespace server.Hosting
             services.AddScoped<PlayerDataService>();
             services.AddScoped<StatsService>();
             services.AddScoped<OwnerSeeder>();
+            services.AddScoped<ServerBrowserService>();
+            services.AddScoped<JoinTicketService>();
+            // one for the whole app, since it caps how many udp probes run at once
+            services.AddSingleton<IServerQueryProbe, UdpServerQueryProbe>();
 
             // remembers which emails already got a "someone tried to use your email" heads-up, and how
             // often each player changed their display name
             services.AddMemoryCache();
             services.AddSingleton<LinkAttemptNotifier>();
             services.AddSingleton<DisplayNameLimiter>();
+            services.AddSingleton<JoinTicketLimiter>();
 
             return services;
         }

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Hakutaku.ClientModels;
 
@@ -108,6 +109,77 @@ namespace Hakutaku
                 w => new GrantCharacterToUserResult { CharacterId = w.Id ?? "" });
         }
 
+        // ---- Server browser ------------------------------------------------------------
+
+        public async Task<HakutakuResult<GetServerListResult>> GetServerListAsync(GetServerListRequest request)
+        {
+            var query = new List<string>();
+            if (!string.IsNullOrWhiteSpace(request.Version)) query.Add("version=" + Uri.EscapeDataString(request.Version!.Trim()));
+            if (request.OfficialOnly) query.Add("official=true");
+            var path = Routes.ServerList + (query.Count > 0 ? "?" + string.Join("&", query) : "");
+
+            return Map(await Call<ServerListWire>("GET", path, null, true).ConfigureAwait(false),
+                w => new GetServerListResult { Servers = (w.Servers ?? new List<ServerListingWire>()).Select(ToServerListing).ToList() });
+        }
+
+        // A ticket to hand the game server being joined; see GetJoinTicketRequest. ServerNotJoinable means the
+        // server left the list: refresh it.
+        public async Task<HakutakuResult<GetJoinTicketResult>> GetJoinTicketAsync(GetJoinTicketRequest request)
+        {
+            long listingId = 0;
+            var byId = !string.IsNullOrWhiteSpace(request.ListingId);
+            var byAddress = !string.IsNullOrWhiteSpace(request.Address) || request.GamePort != 0;
+            if ((byId ? 1 : 0) + (byAddress ? 1 : 0) + (request.AnyOfficialServer ? 1 : 0) != 1
+                || (byId && !long.TryParse(request.ListingId!.Trim(), out listingId))
+                || (byAddress && (string.IsNullOrWhiteSpace(request.Address) || request.GamePort < 1 || request.GamePort > 65535)))
+                return HakutakuHttp.Fail<GetJoinTicketResult>(Routes.JoinTicket, HakutakuErrorCode.InvalidParams,
+                    "set exactly one of ListingId, Address and GamePort, or AnyOfficialServer");
+
+            var body = new
+            {
+                listingId = byId ? listingId : (long?)null,
+                address = byAddress ? request.Address!.Trim() : null,
+                gamePort = byAddress ? request.GamePort : (int?)null,
+                anyOfficialServer = request.AnyOfficialServer ? true : (bool?)null,
+            };
+            var reply = await Call<JoinTicketWire>("POST", Routes.JoinTicket, body, true).ConfigureAwait(false);
+            if (reply.Error != null && reply.Error.ServerCode == ServerCodes.NotJoinable)
+                reply.Error.Error = HakutakuErrorCode.ServerNotJoinable;
+            return Map(reply, w => new GetJoinTicketResult { JoinTicket = w.JoinTicket ?? "", Expires = w.ExpiresAt });
+        }
+
+        // Straight to the game server over UDP, not through Hakutaku, so it needs no session.
+        public async Task<HakutakuResult<PingServerResult>> PingServerAsync(PingServerRequest request)
+        {
+            var pong = await HakutakuQueryUdp.PingAsync(request.Address, request.QueryPort, request.Timeout ?? DefaultPingTimeout).ConfigureAwait(false);
+            return Map(pong, p => new PingServerResult { RoundTripMs = p.RoundTripMs, Players = p.Players, MaxPlayers = p.MaxPlayers, HasPassword = p.HasPassword });
+        }
+
+        // Every server in the request, MaxConcurrent at a time. Never fails as a whole: a server that doesn't
+        // answer is simply missing from Pings.
+        public async Task<HakutakuResult<PingServersResult>> PingServersAsync(PingServersRequest request)
+        {
+            var result = new PingServersResult();
+            using var slots = new SemaphoreSlim(Math.Max(1, request.MaxConcurrent));
+            var pings = request.Servers.Select(async server =>
+            {
+                await slots.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    var pong = await PingServerAsync(new PingServerRequest { Address = server.Address, QueryPort = server.QueryPort, Timeout = request.Timeout })
+                        .ConfigureAwait(false);
+                    if (pong.Result != null)
+                        lock (result.Pings) result.Pings[server.ListingId] = pong.Result;
+                }
+                finally
+                {
+                    slots.Release();
+                }
+            }).ToList();
+            await Task.WhenAll(pings).ConfigureAwait(false);
+            return new HakutakuResult<PingServersResult> { Result = result };
+        }
+
         // For routes this SDK doesn't wrap. Sends the session token if there is one and
         // returns the response body as text. The simulator uses it to check that admin
         // routes turn a player token away; a game shouldn't need it.
@@ -152,6 +224,15 @@ namespace Hakutaku
         public void GrantCharacterToUser(GrantCharacterToUserRequest request, Action<GrantCharacterToUserResult>? resultCallback, Action<HakutakuError>? errorCallback) =>
             Dispatch(GrantCharacterToUserAsync(request), resultCallback, errorCallback);
 
+        public void GetServerList(GetServerListRequest request, Action<GetServerListResult>? resultCallback, Action<HakutakuError>? errorCallback) =>
+            Dispatch(GetServerListAsync(request), resultCallback, errorCallback);
+
+        public void PingServer(PingServerRequest request, Action<PingServerResult>? resultCallback, Action<HakutakuError>? errorCallback) =>
+            Dispatch(PingServerAsync(request), resultCallback, errorCallback);
+
+        public void GetJoinTicket(GetJoinTicketRequest request, Action<GetJoinTicketResult>? resultCallback, Action<HakutakuError>? errorCallback) =>
+            Dispatch(GetJoinTicketAsync(request), resultCallback, errorCallback);
+
         // ---- Plumbing -------------------------------------------------------------------
 
         // The await resumes on the caller's SynchronizationContext, so when a Unity
@@ -195,6 +276,27 @@ namespace Hakutaku
                 DeviceToken = session.DeviceToken,
             };
         }
+
+        static readonly TimeSpan DefaultPingTimeout = TimeSpan.FromSeconds(1);
+
+        static ServerListing ToServerListing(ServerListingWire w) =>
+            new ServerListing
+            {
+                ListingId = w.Id ?? "",
+                Address = w.Address ?? "",
+                GamePort = w.GamePort,
+                QueryPort = w.QueryPort,
+                Name = w.Name ?? "",
+                Map = w.Map ?? "",
+                Mode = w.Mode ?? "",
+                Version = w.Version ?? "",
+                Players = w.Players,
+                MaxPlayers = w.MaxPlayers,
+                HasPassword = w.HasPassword,
+                Tags = w.Tags ?? new List<string>(),
+                Official = w.Official,
+                LastHeartbeat = w.LastHeartbeatAt,
+            };
 
         static CharacterResult ToCharacterResult(CharacterWire c) =>
             new CharacterResult { CharacterId = c.Id ?? "", CharacterName = c.Name ?? "" };

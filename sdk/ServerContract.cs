@@ -28,6 +28,31 @@ namespace Hakutaku
         public const string ValidateSession = "/api/server/sessions/validate";
         public static string PlayerData(string playerId, string tier) =>
             "/api/server/players/" + Uri.EscapeDataString(playerId) + "/data?tier=" + tier;
+
+        // The server browser. The list needs a player session. A heartbeat or remove with a server key goes
+        // to the /api/server ones (an official listing), one without a key to the public ones (community).
+        public const string ServerList = "/api/browser/servers";
+        public const string HeartbeatKeyed = "/api/server/browser/heartbeat";
+        public const string HeartbeatKeyless = "/api/browser/heartbeat";
+        public const string RemoveKeyed = "/api/server/browser/remove";
+        public const string RemoveKeyless = "/api/browser/remove";
+
+        // Join tickets: a player gets one (with their session) just before connecting, and the game server
+        // redeems it, with its key or, for a community server, with its listing token.
+        public const string JoinTicket = "/api/browser/join";
+        public const string RedeemKeyed = "/api/server/browser/join/redeem";
+        public const string RedeemKeyless = "/api/browser/join/redeem";
+    }
+
+    // What a join ticket looks like, so the server SDK can turn away junk without a call. It's the prefix and
+    // 32 random bytes as base64url (47 characters); the server allows up to 128.
+    static class JoinTickets
+    {
+        public const string Prefix = "hkj_";
+        public const int MaxLength = 128;
+
+        public static bool LooksValid(string? ticket) =>
+            ticket != null && ticket.Length <= MaxLength && ticket.StartsWith(Prefix, StringComparison.Ordinal);
     }
 
     // The code the validate route sends with a 401 for a bad ticket. A 401 without it means the
@@ -35,6 +60,19 @@ namespace Hakutaku
     static class ServerCodes
     {
         public const string InvalidTicket = "invalid_ticket";
+
+        // The server browser's refusals (server/Endpoints/Browser/Heartbeat.cs).
+        public const string QueryUnreachable = "query_unreachable";
+        public const string ListingOwned = "listing_owned";
+        public const string KeylessDisabled = "keyless_disabled";
+        public const string AddressNotPublic = "address_not_public";
+        public const string TooManyListings = "too_many_listings";
+        public const string ProbeBusy = "probe_busy";
+
+        // Join tickets: the listing a client asked for isn't in the list any more (GetJoinTicket), and the game
+        // server has no listing of its own at its address and game port (redeem).
+        public const string NotJoinable = "not_joinable";
+        public const string NotListed = "not_listed";
     }
 
     // What register and both logins answer with. DeviceToken comes only from register.
@@ -104,5 +142,51 @@ namespace Hakutaku
     class PlayerDataUpdatedWire
     {
         public int Updated { get; set; }
+    }
+
+    // ---- The server browser
+
+    class ServerListWire
+    {
+        public List<ServerListingWire>? Servers { get; set; }
+    }
+
+    class ServerListingWire
+    {
+        public string? Id { get; set; }
+        public string? Address { get; set; }
+        public int GamePort { get; set; }
+        public int QueryPort { get; set; }
+        public string? Name { get; set; }
+        public string? Map { get; set; }
+        public string? Mode { get; set; }
+        public string? Version { get; set; }
+        public int Players { get; set; }
+        public int MaxPlayers { get; set; }
+        public bool HasPassword { get; set; }
+        public List<string>? Tags { get; set; }
+        public bool Official { get; set; }
+        public DateTime LastHeartbeatAt { get; set; }
+    }
+
+    class HeartbeatWire
+    {
+        public string? Id { get; set; }
+        public string? Address { get; set; }
+        public bool Official { get; set; }
+        public string? ListingToken { get; set; }
+        public int HeartbeatSeconds { get; set; }
+        public bool QueryReachable { get; set; }
+    }
+
+    class RemovedWire
+    {
+        public bool Removed { get; set; }
+    }
+
+    class JoinTicketWire
+    {
+        public string? JoinTicket { get; set; }
+        public DateTime ExpiresAt { get; set; }
     }
 }

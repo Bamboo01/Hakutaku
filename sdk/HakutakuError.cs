@@ -42,6 +42,9 @@ namespace Hakutaku
         // The request was sent but no answer came in time. Last in the list, so the numbers above
         // are the same as before it existed. Before this, a timeout was reported as ConnectionError.
         Timeout,
+        // 404 from GetJoinTicket: the server isn't in the list any more (it restarted, stopped or went
+        // quiet). Refresh the list and try again; a restarted server is back under a new ListingId.
+        ServerNotJoinable,
     }
 
 #if HAKUTAKU_SERVER_SDK

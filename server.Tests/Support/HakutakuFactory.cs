@@ -40,6 +40,7 @@ namespace server.Tests.Support
         public string ConnectionString => $"{serverConnection};Database={dbName}";
         public CapturingEmailSender Mail { get; } = new();
         public CapturingLoggerProvider Logs { get; } = new();
+        public FakeServerQueryProbe Probe { get; } = new();
 
         public HakutakuFactory()
         {
@@ -64,11 +65,17 @@ namespace server.Tests.Support
             builder.UseContentRoot(ServerDirectory());
             builder.UseSetting("ConnectionStrings:Db", ConnectionString);
             builder.UseSetting("HAKUTAKU_ADMIN_PASSWORD", OwnerPassword);
+            // the tests run in Development, whose settings let a loopback or lan address be listed. production
+            // refuses them, so the tests do too, and send their heartbeats from public addresses
+            builder.UseSetting(server.Constants.ConfigKeys.BrowserAllowPrivateAddresses, "false");
             builder.ConfigureLogging(logging => logging.AddProvider(Logs));
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IEmailSender>();
                 services.AddSingleton<IEmailSender>(Mail);
+                // the tests' made-up addresses have nothing listening, so the server browser's udp probe is faked
+                services.RemoveAll<server.Services.IServerQueryProbe>();
+                services.AddSingleton<server.Services.IServerQueryProbe>(Probe);
             });
         }
 

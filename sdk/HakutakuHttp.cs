@@ -23,7 +23,7 @@ using Newtonsoft.Json;
 
 namespace Hakutaku
 {
-    // The only file that touches the network or JSON. A Unity build that has to run on
+    // The only file that touches HTTP or JSON (the server browser's UDP ping is in HakutakuQueryUdp.cs). A Unity build that has to run on
     // WebGL, where HttpClient doesn't work, replaces this with a UnityWebRequest version
     // and nothing else in the SDK changes.
     //

@@ -59,6 +59,14 @@ See [Auth and sessions](../components/auth.md) for the mechanics.
 | GET | `/api/server/players/{id}/data` | **Server key**, **public** | Read a player's data in one tier |
 | POST | `/api/server/players/{id}/data` | **Server key**, **public** | Set and remove keys in one tier of a player's data |
 | POST | `/api/server/events/batch` | **Server key**, **public** | Store up to 500 telemetry events (the ingestion service calls it) |
+| POST | `/api/server/browser/heartbeat` | **Server key**, **public**, rate-limited | List or update an official server in the server browser |
+| POST | `/api/server/browser/remove` | **Server key**, **public**, rate-limited | Take an official listing down |
+| POST | `/api/browser/heartbeat` | Rate-limited, **public** | List or update a community (keyless) server; the first one returns its listing token |
+| POST | `/api/browser/remove` | Rate-limited, **public** | Take a community listing down, with its token |
+| GET | `/api/browser/servers` | Player token, **public**, rate-limited | The server list: up to 500 live servers, official first |
+| POST | `/api/browser/join` | Player token, **public**, rate-limited | A join ticket for one server, to hand it instead of the session token |
+| POST | `/api/browser/join/redeem` | Rate-limited, **public** | A community server trades a join ticket for who the player is, with its listing token |
+| POST | `/api/server/browser/join/redeem` | **Server key**, **public** | An official server trades a join ticket for who the player is |
 | POST | `/ingest/events` | **Server key**, **public** | Send telemetry events to the ingestion service (not the app; see [Telemetry ingestion](../components/ingestion.md)) |
 | POST | `/api/players/register` | Rate-limited, **public** | Make a guest player; returns its device token (once) and a session |
 | POST | `/api/players/login/device` | Rate-limited, **public** | Sign in with a device token; never creates a player |
@@ -298,6 +306,13 @@ these routes by hand.
 When a player joins, the game server checks the session ticket the player sends
 (the `token` from register or a login) and learns who they are.
 
+!!! warning "Prefer join tickets"
+    This means the player hands the game server their session token, which signs every
+    call as them for 30 days. [Join tickets](#join-tickets) do the same job without that,
+    including for official servers that aren't listed (`anyOfficialServer`). Keep this route
+    for games that haven't switched, and only with your own servers over an encrypted
+    connection.
+
 ```bash
 curl -X POST -H "X-Server-Key: <the-key>" -H "Content-Type: application/json" \
   https://51.79.242.169.nip.io/api/server/sessions/validate \
@@ -450,6 +465,81 @@ events to that service, not here.
 | `401` | No server key, or a key that is unknown, revoked or expired |
 
 ---
+
+## Server browser
+
+How it works, and the SDK calls, are on the [Server browser](../components/server-browser.md)
+page. The routes:
+
+```bash
+# a community server's first heartbeat. the address is the one the request came from
+curl -X POST https://51.79.242.169.nip.io/api/browser/heartbeat -H "Content-Type: application/json" \
+  -d '{"gamePort":7777,"queryPort":7778,"name":"EU #1","map":"Docks","mode":"coop","version":"1.0","players":3,"maxPlayers":16,"hasPassword":false,"tags":["eu"]}'
+# {"id":12,"address":"203.0.113.9","official":false,"listingToken":"<token>","heartbeatSeconds":30,"queryReachable":true}
+
+# every later heartbeat sends the same body plus "listingToken". with a server key, use
+# /api/server/browser/heartbeat and X-Server-Key instead, and there is no token
+
+curl -X POST .../api/browser/remove -d '{"gamePort":7777,"listingToken":"<token>"}'
+# {"removed":true}
+
+curl -H "Authorization: Bearer <player token>" ".../api/browser/servers?version=1.0&official=true"
+# {"servers":[{"id":12,"address":"203.0.113.9","gamePort":7777,"queryPort":7778,"name":"EU #1",...,"official":false,"lastHeartbeatAt":"..."}]}
+```
+
+| Status | `code` | When |
+|---|---|---|
+| `200` | | Listed. `queryReachable: false` means the regular recheck of the query port failed: still listed, hidden after 25 minutes of that |
+| `400` | | A field is out of range (see `ErrorMessages.ListingInvalid`) |
+| `400` | `address_not_public` | The request came from a loopback, private or link-local address |
+| `403` | `keyless_disabled` | `ServerBrowser:AllowKeyless` is off |
+| `404` | | `remove`: no listing at this address and game port |
+| `409` | `listing_owned` | A live listing at this address and port belongs to another key, or is a community one and the token is missing or wrong |
+| `422` | `query_unreachable` | Hakutaku's HKQ ping to the query port got no answer, on a new listing or a query-port change |
+| `429` | `too_many_listings` | 10 live community listings at this address already. A plain `429` with no body is the rate limit (60 a minute per IP) |
+| `503` | `probe_busy` | Too many query checks running at once; try again |
+
+Every refusal has `address`, the IP Hakutaku saw, so a server that can't get listed
+can tell whether it's being seen from where it expected.
+
+### Join tickets
+
+What a player gives a game server instead of their session token. Single use, two minutes,
+and only for the server it was asked for. Why, and what a game does with each answer, is on
+the [Server browser](../components/server-browser.md#joining-a-server) page.
+
+```bash
+# the player, just before connecting. send exactly one of: listingId; address and gamePort;
+# or anyOfficialServer: true (a ticket any server with a key may redeem)
+curl -X POST .../api/browser/join -H "Authorization: Bearer <player token>" -d '{"listingId":12}'
+# {"joinTicket":"hkj_...","expiresAt":"..."}
+
+# a community server, with its own listing's game port and token
+curl -X POST .../api/browser/join/redeem -d '{"joinTicket":"hkj_...","gamePort":7777,"listingToken":"<token>"}'
+# {"playerId":"01a1a5f1-...","displayName":"Sherwyn"}
+
+# an official server. leave out gamePort if it isn't listed (then only anyOfficialServer tickets)
+curl -X POST -H "X-Server-Key: <the-key>" .../api/server/browser/join/redeem -d '{"joinTicket":"hkj_...","gamePort":7777}'
+```
+
+| Route | Status | `code` | When |
+|---|---|---|---|
+| `join` | `200` | | `{ joinTicket, expiresAt }` |
+| `join` | `400` | | Not exactly one target |
+| `join` | `401` | | No session token, or a bad one |
+| `join` | `404` | `not_joinable` | The server isn't in the list (gone, stale, hidden, or community while those are off). Refresh the list |
+| `join` | `429` | | 300 a minute per IP, or 30 a minute for this player |
+| `redeem` | `200` | | `{ playerId, displayName }`. The ticket is used up |
+| `redeem` | `400` | | A bad `gamePort`, or none on the community route; or `address_not_public` |
+| `redeem` | `401` | `invalid_ticket` | The ticket is unknown, expired, used, for another server, or its session was revoked. Turn the player away |
+| `redeem` | `401` | | (keyed route) The server key was refused |
+| `redeem` | `403` | `keyless_disabled` | Community listings are switched off |
+| `redeem` | `404` | `not_listed` | The caller has no listing at its address and that game port |
+| `redeem` | `409` | `listing_owned` | The listing there isn't the caller's |
+| `redeem` | `429` | | (community route) 300 a minute per IP. Not a bad ticket |
+
+The `404`, `409` and `403` are checked before the ticket and leave it unused. A redeem is
+never safe to retry: the player connects again with a new ticket.
 
 ## Game data
 
@@ -779,7 +869,7 @@ Three shapes, and a client has to handle all of them:
 
 | Shape | Which responses |
 |---|---|
-| `{ "error": "message" }` | `400`, `401`, `403`, `404`, `409`, and `500` (a generic message: details go to the log) |
+| `{ "error": "message" }` | `400`, `401`, `403`, `404`, `409`, and `500` (a generic message: details go to the log). A few also have a `code` (`invalid_ticket`, and the server browser's), and the browser's carry `address` too |
 | Empty body | `204` (success), and `429` |
 | `404` with empty body, `Server: Caddy` | Caddy's default-deny, not the app at all |
 
@@ -804,7 +894,7 @@ Asked for often enough to be worth listing:
 | Paging | **No** — every list returns the whole table |
 | `PUT` / `PATCH` / `DELETE` on game data | **No** |
 | Player logout / revoking a player session | **No** — tokens last 30 days |
-| Player access to characters and events | **No** — a player token only unlocks the email routes |
+| Player access to characters and events | **No** — a player token only unlocks the email routes, the display name, the server list and getting a join ticket |
 | Unlinking or changing an email, changing a password while signed in | **No** |
 | An audit log | **No table exists** — admin player-data edits are only logged |
 | Admin password change / reset | **No** (players have a reset by email) |

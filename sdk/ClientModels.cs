@@ -42,6 +42,8 @@ namespace Hakutaku.ClientModels
         public string PlayerId = "";
         // Null until the player has one.
         public string? DisplayName;
+        // The player's session: it signs every call as this player for 30 days. Never send it to a game
+        // server; give the server a join ticket instead (GetJoinTicket).
         public string SessionTicket = "";
         public DateTime SessionExpiration;
         // Only from RegisterGuest, and only that once: the server keeps just its hash. Store
@@ -170,5 +172,105 @@ namespace Hakutaku.ClientModels
     public class GrantCharacterToUserResult
     {
         public string CharacterId = "";
+    }
+
+    // ---- Server browser
+
+    // GET /api/browser/servers. Needs a session. Up to 500 servers, official ones (listed with a server key)
+    // first, then the fullest. Filter by map, players and so on yourself; then PingServers for latency.
+    public class GetServerListRequest
+    {
+        // Only servers reporting exactly this version, e.g. Application.version. Null or empty means any.
+        public string? Version;
+        // Only servers listed with a server key, leaving out community (keyless) ones.
+        public bool OfficialOnly;
+    }
+
+    public class GetServerListResult
+    {
+        public List<ServerListing> Servers = new List<ServerListing>();
+    }
+
+    // One server, as it last described itself to Hakutaku (at most 90 seconds ago). Players connect to
+    // Address:GamePort, and PingServer asks Address:QueryPort for the latency and a live player count.
+    public class ServerListing
+    {
+        public string ListingId = "";
+        // The IP Hakutaku saw the server's heartbeat come from, never one the server claimed.
+        public string Address = "";
+        public int GamePort;
+        public int QueryPort;
+        public string Name = "";
+        public string Map = "";
+        public string Mode = "";
+        public string Version = "";
+        public int Players;
+        public int MaxPlayers;
+        public bool HasPassword;
+        public List<string> Tags = new List<string>();
+        // Listed with a server key, so run by whoever holds that key (the game's own team). False for a
+        // community server, which anyone can list: treat its name as untrusted text.
+        public bool Official;
+        public DateTime LastHeartbeat;
+    }
+
+    // One HKQ ping over UDP straight to the game server, like Valve's A2S. Needs no session. Fails with
+    // Timeout if no pong comes, ConnectionError if the port is closed or the platform has no UDP (WebGL).
+    public class PingServerRequest
+    {
+        public string Address = "";
+        public int QueryPort;
+        // Defaults to one second.
+        public TimeSpan? Timeout;
+    }
+
+    public class PingServerResult
+    {
+        public double RoundTripMs;
+        // Straight from the server, so fresher than the list's (which can be 30 seconds old).
+        public int Players;
+        public int MaxPlayers;
+        public bool HasPassword;
+    }
+
+    // Pings many servers at once, e.g. the whole server list.
+    public class PingServersRequest
+    {
+        public List<ServerListing> Servers = new List<ServerListing>();
+        // For each ping. Defaults to one second.
+        public TimeSpan? Timeout;
+        // How many pings are in flight at once.
+        public int MaxConcurrent = 32;
+    }
+
+    public class PingServersResult
+    {
+        // By ListingId. A server that didn't answer is left out: show it without a ping, or hide it.
+        public Dictionary<string, PingServerResult> Pings = new Dictionary<string, PingServerResult>();
+    }
+
+    // POST /api/browser/join. Needs a session. What a player gives a game server when joining, instead of
+    // their session token: the server trades it for who the player is, and can't do anything else with it.
+    // Get one just before connecting (it lasts two minutes and works once), and a new one for every attempt,
+    // reconnects included. Set exactly one of ListingId, Address and GamePort together, or AnyOfficialServer.
+    // Only ever ask for a server you chose from the list or from your own matchmaker, never for a listing id
+    // or address a server sent you.
+    public class GetJoinTicketRequest
+    {
+        // From GetServerList. Changes when the server restarts.
+        public string? ListingId;
+        // Or the listing's Address and GamePort, which survive a restart (favourites, recent servers, invites).
+        public string? Address;
+        public int GamePort;
+        // Or a ticket any server with a server key may redeem: for an official server that isn't in the list
+        // (direct connect, matchmaking). A community server can't redeem it.
+        public bool AnyOfficialServer;
+    }
+
+    public class GetJoinTicketResult
+    {
+        // Starts with "hkj_". Send it to the game server as you connect.
+        public string JoinTicket = "";
+        public DateTime Expires;
     }
 }

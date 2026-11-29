@@ -13,6 +13,11 @@ services:
       # a known login (the readme tells people to use it). Only read while the
       # database has no admins: an existing pgdata volume keeps its old password.
       HAKUTAKU_ADMIN_PASSWORD: ${HAKUTAKU_ADMIN_PASSWORD:-hakutaku}
+      # Lets a game server on this machine list itself in the server browser. Through
+      # Docker its address is the bridge gateway (172.x), which the production default
+      # refuses as not public. Players on this machine can't reach that address either,
+      # so for a local browser run the app with `dotnet watch` instead (see docs).
+      ServerBrowser__AllowPrivateAddresses: "true"
     depends_on:
       postgres:
         # Wait until Postgres accepts connections, not just until the container

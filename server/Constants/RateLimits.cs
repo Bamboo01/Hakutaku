@@ -36,6 +36,27 @@ namespace server.Constants
         // link email hashes a password and can send mail, and a session is free to get, so it is limited too
         public const string PlayerLink = "player-link";
 
+        // the server browser's heartbeats and removes, keyed and keyless alike. 60 a minute is about 25 servers
+        // behind one ip at the 30 second interval, with room for the info updates in between. it also caps how
+        // many udp probes one ip can make hakutaku send (always to that same ip)
+        public const string ServerBrowser = "server-browser";
+        public const int ServerBrowserPermitLimit = 60;
+
+        // the server list, which every player calls when they open the browser. a room of players behind one ip
+        // all refresh it, so it's loose like device login
+        public const string ServerList = "server-list";
+        public const int ServerListPermitLimit = 60;
+
+        // join tickets. asking for one is per ip loosely (a playtest behind one nat all join at the map change)
+        // and then per player once the token is checked (JoinTicketLimiter), which is the real cap on the table.
+        // a community server redeeming them is per ip too; a keyed one isn't limited, like sessions/validate,
+        // since the key is the gate and a shared bucket would let junk sent to the public route starve it
+        public const string JoinTicketIssue = "join-ticket-issue";
+        public const int JoinTicketIssuePermitLimit = 300;
+        public const int JoinTicketsPerPlayer = 30;
+        public const string JoinTicketRedeem = "join-ticket-redeem";
+        public const int JoinTicketRedeemPermitLimit = 300;
+
         // display name changes are limited per player instead of per ip: DisplayNameLimiter counts them
         // once the token is checked, so players on one shared ip don't use up each other's changes
         public const int DisplayNameChanges = 5;
